@@ -1,0 +1,16 @@
+.git
+.env
+.env.*
+node_modules
+dist
+coverage
+handoffs
+publications
+authoring
+.local-signing
+HITL
+test
+docs
+deploy
+examples
+*.log

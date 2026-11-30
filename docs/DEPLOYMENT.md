@@ -3,6 +3,47 @@
 Reference deployment: Node app under pm2, listening on `TLP_PORT` (23100),
 fronted by Caddy, with DNS at Cloudflare.
 
+## Coolify (Docker Compose)
+
+The repository's `docker-compose.yml` is the source of truth for a Git-based
+Coolify Docker Compose application.
+
+1. In Coolify, create a Git-based Application and select the **Docker Compose**
+   build strategy.
+2. Set **Base Directory** to `/` and **Docker Compose Location** to
+   `/docker-compose.yml`.
+3. Add a public domain for the `publisher` service with internal port `8080`.
+   The Compose file intentionally has no host-port mapping; Coolify's proxy
+   connects to that internal port.
+4. Deploy, then confirm the domain's `/healthz` endpoint returns HTTP `200`.
+
+Coolify imports the following values from the Compose file as environment
+variables:
+
+- `DATA_COLLECTION_GUI` defaults to `false`. When enabling it, set a non-empty
+  `TLP_ADMIN_TOKEN` as a Coolify secret; otherwise the application refuses to
+  start.
+- `TLP_SIGNING_CONFIG` is intentionally empty by default. Set it only to an
+  existing signing configuration file in persistent storage, along with every
+  key and certificate path it references.
+- `TLP_INSPECTOR_URL` is intentionally empty by default, so a deployed
+  publisher does not upload artifacts to the Trust Inspector unless explicitly
+  configured.
+- If `TLP_PORT` changes, configure the Coolify domain with that same internal
+  port.
+
+The `trusted-list-publisher-data` named volume is mounted at
+`/var/lib/eudi-trusted-list-publisher`. It keeps `publications`, `authoring`,
+and `certificates` in separate directories across redeployments. Do not remove
+this volume while those records are needed, and back it up separately from the
+application image. The image runs as UID/GID `10001`; grant that identity
+write access if replacing the named volume with a host directory mount.
+
+For administrator deployments, store the signing configuration, its keys, and
+certificates under this persistent mount (for example,
+`/var/lib/eudi-trusted-list-publisher/signing/`). Do not commit them or put
+their contents in the Compose file.
+
 ## Layers
 
 A request crosses four layers. Debugging means finding the first one that

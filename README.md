@@ -303,10 +303,12 @@ It returns `200` with a JSON body and touches no publication.
 
 ### Deployment
 
-There is no Dockerfile in this repository. `deploy/Caddyfile.example` shows a
-reverse-proxy configuration and `docs/DEPLOYMENT.md` documents an in-house
-deployment. Run the built server behind a TLS-terminating proxy under a process
-supervisor; it is a plain Node HTTP server with no clustering.
+`Dockerfile` and `docker-compose.yml` support Coolify's Git-based Docker Compose
+build strategy. Configure Coolify to expose the `publisher` service on internal
+port `8080`; the Compose volume preserves publication, authoring, and generated
+signing-material directories across redeployments. See
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md#coolify-docker-compose) for the
+configuration, storage, and backup requirements.
 
 ### Backups
 

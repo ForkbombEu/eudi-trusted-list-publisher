@@ -1,0 +1,39 @@
+services:
+  publisher:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      TLP_HOST: "0.0.0.0"
+      TLP_PORT: "${TLP_PORT:-8080}"
+      TLP_PUBLICATION_DIR: "${TLP_PUBLICATION_DIR:-/var/lib/eudi-trusted-list-publisher/publications}"
+      AUTHORING_DIR: "${AUTHORING_DIR:-/var/lib/eudi-trusted-list-publisher/authoring}"
+      TLP_CERTIFICATES_DIR: "${TLP_CERTIFICATES_DIR:-/var/lib/eudi-trusted-list-publisher/certificates}"
+      DATA_COLLECTION_GUI: "${DATA_COLLECTION_GUI:-false}"
+      TLP_ADMIN_TOKEN: "${TLP_ADMIN_TOKEN:-}"
+      ADMIN_USER: "${ADMIN_USER:-}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
+      TLP_SIGNING_CONFIG: "${TLP_SIGNING_CONFIG:-}"
+      TLP_INSPECTOR_URL: "${TLP_INSPECTOR_URL:-}"
+    expose:
+      - "8080"
+    volumes:
+      - trusted-list-publisher-data:/var/lib/eudi-trusted-list-publisher
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          const port = process.env.TLP_PORT || "8080";
+          fetch("http://127.0.0.1:" + port + "/healthz")
+            .then((response) => process.exit(response.ok ? 0 : 1))
+            .catch(() => process.exit(1));
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  trusted-list-publisher-data:
