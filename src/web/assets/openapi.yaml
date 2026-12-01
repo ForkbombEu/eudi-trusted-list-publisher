@@ -113,7 +113,7 @@ paths:
         "200":
           description: Compact JAdES artifact
           content:
-            application/octet-stream: {}
+            application/jose: {}
   /api/v1/lists/{listKey}/versions/{sequence}/manifest:
     get:
       summary: Download publication manifest
@@ -240,8 +240,9 @@ paths:
       summary: Open the current Compact JAdES in the browser
       description: >-
         Always the newest ETSI TS 119 602 Compact JAdES for this list. It is
-        served as inline plain text, rather than as an attachment. Returns 404
-        for a TS 119 612 XML Trusted List because its signature is enveloped.
+        served inline as application/jose, rather than as an attachment.
+        Returns 404 for a TS 119 612 XML Trusted List because its signature is
+        enveloped.
       operationId: getLatestLoteJades
       parameters:
         - name: listKey
@@ -253,7 +254,7 @@ paths:
         "200":
           description: The newest Compact JAdES, displayed inline
           content:
-            text/plain: {}
+            application/jose: {}
         "404":
           description: No Compact JAdES is published under this key
   /lists/{listKey}/latest/trusted-list.sha2:

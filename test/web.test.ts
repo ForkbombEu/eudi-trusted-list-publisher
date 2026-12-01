@@ -251,7 +251,7 @@ describe("Web UI", () => {
        never conditional the way the XML one is. */
     const jades = await httpGet(jadesHref);
     expect(jades.status).toBe(200);
-    expect(jades.contentType).toContain("text/plain");
+    expect(jades.contentType).toBe("application/jose");
     expect(jades.headers["content-disposition"]).toBe("inline");
     expect(jades.body.split(".")).toHaveLength(3);
     expect((await httpGet(jadesApiHref)).status).toBe(200);
@@ -297,7 +297,7 @@ describe("Web UI", () => {
 
     const jades = await httpGet(`/lists/${storedKey}/latest/lote.jades`);
     expect(jades.status).toBe(200);
-    expect(jades.contentType).toContain("text/plain");
+    expect(jades.contentType).toBe("application/jose");
     expect(jades.headers["content-disposition"]).toBe("inline");
     expect(jades.body).toBe(
       await new PublicationStore({ publicationDir: pubDir }).loadVersionBytes(
@@ -456,6 +456,55 @@ describe("JSON API", () => {
     const res = await httpGet("/api/v1/lists/nonexistent");
     expect(res.status).toBe(404);
   });
+});
+
+describe("Compact JAdES media type", () => {
+  const routes = [
+    {
+      name: "the stable latest artifact",
+      path: () => `/lists/${storedKey}/latest/lote.jades`,
+      cacheControl: "no-store",
+      disposition: "inline",
+    },
+    {
+      name: "the version artifact view",
+      path: () => `/lists/${storedKey}/versions/1/jades`,
+      cacheControl: "no-store",
+      disposition: "inline",
+    },
+    {
+      name: "the versioned signature",
+      path: () => `/api/v1/lists/${storedKey}/versions/1/signature`,
+      cacheControl: "public, max-age=86400, immutable",
+      disposition: undefined,
+    },
+    {
+      name: "the versioned signature download",
+      path: () => `/api/v1/lists/${storedKey}/versions/1/signature?download=1`,
+      cacheControl: "public, max-age=86400, immutable",
+      disposition: () => `attachment; filename="${storedKey}-v1-lote.jades"`,
+    },
+  ];
+
+  it.each(routes)(
+    "serves $name as application/jose with the stored signature bytes",
+    async ({ path, cacheControl, disposition }) => {
+      const stored = await new PublicationStore({
+        publicationDir: pubDir,
+      }).loadVersionBytes(storedKey, 1, "signature");
+      expect(stored).not.toBeNull();
+
+      const res = await httpGet(path());
+      expect(res.status).toBe(200);
+      expect(res.contentType).toBe("application/jose");
+      expect(res.body).toBe(stored);
+      expect(res.body).toBe(signedCompact);
+      expect(res.headers["cache-control"]).toBe(cacheControl);
+      expect(res.headers["content-disposition"]).toBe(
+        typeof disposition === "function" ? disposition() : disposition,
+      );
+    },
+  );
 });
 
 describe("Branding", () => {

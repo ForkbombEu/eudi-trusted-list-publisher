@@ -107,6 +107,9 @@ const MIME: Record<string, string> = {
   ".ttf": "font/ttf",
 };
 
+/** RFC 7515 section 9.2.1: the registered media type for a compact JWS/JAdES. */
+const JADES_MEDIA_TYPE = "application/jose";
+
 const DEFAULT_MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ADMIN_COOKIE = "tlp_admin_token";
 
@@ -1287,7 +1290,7 @@ export function createWebServer(config: ServerConfig) {
       content,
       artifact === "lote.json"
         ? "application/json; charset=utf-8"
-        : "text/plain; charset=utf-8",
+        : JADES_MEDIA_TYPE,
       "no-store",
       { "Content-Disposition": "inline" },
     );
@@ -1329,7 +1332,7 @@ export function createWebServer(config: ServerConfig) {
       send404(res);
       return;
     }
-    sendResponse(res, 200, content, "text/plain; charset=utf-8", "no-store", {
+    sendResponse(res, 200, content, JADES_MEDIA_TYPE, "no-store", {
       "Content-Disposition": "inline",
     });
   }
@@ -2036,7 +2039,7 @@ ${pageSection(
         return;
       }
       const contentType =
-        fileType === "signature" ? "application/jose" : "application/json";
+        fileType === "signature" ? JADES_MEDIA_TYPE : "application/json";
       const cacheControl = "public, max-age=86400, immutable";
       /*
         The version page links these as downloads. A filename is offered so the
