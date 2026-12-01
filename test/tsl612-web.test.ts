@@ -343,27 +343,42 @@ describe("XML Trusted List creation and publication visibility", () => {
     expect(row).toContain('class="chip-group"');
   });
 
-  it("renders the versions table without profile or list-key chips", async () => {
+  it("opens the list on its latest version, chosen by the version picker", async () => {
     const html = await (await get(`/lists/${combinedList()}`)).text();
     /* Family, standard and format chips belong to the Catalogue row only. */
     expect(html).not.toContain("chip-family--");
-    expect(html).not.toContain("chip-list--");
     expect(html).not.toContain("hero-facts");
     expect(html).not.toContain("Allowed service profiles:");
-    expect(html).toContain("<th>Issue Date</th>");
-    expect(html).toContain("<th>Next Update</th>");
-    expect(html).toContain("<th>Signature</th>");
-    expect(html).toContain("<th>Open</th>");
-    expect(html).toContain(">XML</a>");
+    /* No version table: the picker selects, the page shows that version. */
+    expect(html).not.toContain("<th>Sequence</th>");
     expect(html).toContain(
-      `target="_blank" rel="noopener noreferrer" href="/lists/${combinedList()}/versions/1/xml"`,
+      `<form class="form-row" method="get" action="/lists/${combinedList()}">`,
+    );
+    expect(html).toMatch(
+      /<option value="1" selected>1 · \d{2}\/\d{2}\/\d{4} · latest<\/option>/,
+    );
+    expect(html).not.toContain("You are viewing version");
+    expect(html).toContain("List Information");
+    expect(html).toContain(
+      `href="/api/v1/lists/${combinedList()}/versions/1/trusted-list.xml"`,
     );
     expect(html).toContain(
       "Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.",
     );
-    expect(html).toContain('class="catalogue-table"');
-    expect(html).not.toContain("<h2>Trusted List</h2>");
-    expect(html).not.toContain("<h2>Versions</h2>");
+  });
+
+  it("redirects the picker's choice to the version's permanent URL", async () => {
+    const chosen = await get(`/lists/${combinedList()}?version=1`);
+    expect(chosen.status).toBe(303);
+    expect(chosen.headers.get("location")).toBe(
+      `/lists/${combinedList()}/versions/1`,
+    );
+    expect((await get(`/lists/${combinedList()}?version=latest`)).status).toBe(
+      404,
+    );
+    expect((await get(`/lists/${combinedList()}/versions/99`)).status).toBe(
+      404,
+    );
   });
 
   it("titles the XML list page by its SchemeName", async () => {
@@ -379,7 +394,7 @@ describe("XML Trusted List creation and publication visibility", () => {
   it("aligns the XML version page with the shared heading and sections", async () => {
     const html = await (await get(`/lists/${eaaList()}/versions/1`)).text();
     expect(html).toContain(
-      `<h1 class="section-intro-title" id="page-title">${TERRITORY}:EAA Scheme Operator Trusted List - Version 1</h1>`,
+      `<h1 class="section-intro-title" id="page-title">${TERRITORY}:EAA Scheme Operator Trusted List</h1>`,
     );
     expect(html).toContain(
       `<p>Trusted List <span class="data">${eaaList()}</span></p>`,
@@ -538,10 +553,21 @@ describe("a combined-profile XML list after onboarding", () => {
 
     const listHtml = await (await get(`/lists/${combinedList()}`)).text();
     expect(listHtml).not.toContain("chip-family--");
-    expect(listHtml).not.toContain("chip-list--");
     expect(listHtml).not.toContain("Allowed service profiles:");
-    expect(listHtml.indexOf(`/versions/1`)).toBeLessThan(
-      listHtml.indexOf(`/versions/2`),
+    /* The picker lists the newest version first and shows it by default. */
+    expect(listHtml).toMatch(
+      /<option value="2" selected>2 · [^<]* · latest<\/option>/,
+    );
+    expect(listHtml.indexOf('<option value="2"')).toBeLessThan(
+      listHtml.indexOf('<option value="1"'),
+    );
+
+    const olderHtml = await (
+      await get(`/lists/${combinedList()}/versions/1`)
+    ).text();
+    expect(olderHtml).toMatch(/<option value="1" selected>/);
+    expect(olderHtml).toContain(
+      `You are viewing version 1. The latest is <a href="/lists/${combinedList()}">version 2</a>.`,
     );
 
     const versionHtml = await (

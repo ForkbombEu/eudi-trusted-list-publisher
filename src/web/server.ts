@@ -42,6 +42,7 @@ import {
   ICON_SIGNATURE,
 } from "./views/icons.js";
 import { PUBLISHER_VERSION } from "../core/version.js";
+import { displayDate, versionPickerHtml } from "./views/version-picker.js";
 import {
   brokenBadge,
   brokenColumnHtml,
@@ -1129,14 +1130,32 @@ export function createWebServer(config: ServerConfig) {
 
     const listMatch = path.match(/^\/lists\/([a-z0-9_.@()-]+)$/);
     if (listMatch) {
-      if (publicationReader.formatOf(listMatch[1]!) === "xml") {
-        void serveTrustedListDetail(res, listMatch[1]!).then(() => {
-          logRequest("GET", path, res.statusCode, requestId);
-        });
+      const listKey = listMatch[1]!;
+      /*
+        The version picker submits `?version=<n>` when script is off; the
+        version's permanent URL is where it belongs.
+      */
+      const requested = url.searchParams.get("version");
+      if (requested !== null) {
+        if (!/^\d+$/.test(requested)) {
+          send404(res);
+        } else {
+          res.writeHead(303, {
+            ...securityHeaders(),
+            Location: `/lists/${encodeURIComponent(listKey)}/versions/${requested}`,
+          });
+          res.end();
+        }
+        logRequest("GET", path, res.statusCode, requestId);
         return;
       }
-      serveListDetail(res, store, listMatch[1]!);
-      logRequest("GET", path, res.statusCode, requestId);
+      const served =
+        publicationReader.formatOf(listKey) === "xml"
+          ? serveTrustedListVersion(res, listKey, undefined)
+          : serveVersionDetail(res, store, listKey, undefined);
+      void served.then(() => {
+        logRequest("GET", path, res.statusCode, requestId);
+      });
       return;
     }
 
@@ -1174,14 +1193,13 @@ export function createWebServer(config: ServerConfig) {
     if (versionMatch) {
       const listKey = versionMatch[1]!;
       const sequence = parseInt(versionMatch[2]!, 10);
-      if (publicationReader.formatOf(listKey) === "xml") {
-        void serveTrustedListVersion(res, listKey, sequence).then(() => {
-          logRequest("GET", path, res.statusCode, requestId);
-        });
-        return;
-      }
-      serveVersionDetail(res, store, listKey, sequence);
-      logRequest("GET", path, res.statusCode, requestId);
+      const served =
+        publicationReader.formatOf(listKey) === "xml"
+          ? serveTrustedListVersion(res, listKey, sequence)
+          : serveVersionDetail(res, store, listKey, sequence);
+      void served.then(() => {
+        logRequest("GET", path, res.statusCode, requestId);
+      });
       return;
     }
 
@@ -1312,63 +1330,23 @@ export function createWebServer(config: ServerConfig) {
     });
   }
 
-  async function serveTrustedListDetail(
-    res: ServerResponse,
-    listKey: string,
-  ): Promise<void> {
-    const versions = await publicationReader.versions(listKey);
-    if (versions.length === 0) {
-      send404(res);
-      return;
-    }
-    const rows = versions
-      .map(
-        (version) => `
-        <tr>
-          <td><a href="/lists/${encodeURIComponent(listKey)}/versions/${version.sequenceNumber}">${version.sequenceNumber}</a></td>
-          <td>${escapeHtml(version.issueDate)}</td>
-          <td>${escapeHtml(version.nextUpdateDate)}</td>
-          <td>${version.signatureValid ? "&#x2705; valid" : "&#x274C; invalid"}</td>
-          <td><a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="/lists/${encodeURIComponent(listKey)}/versions/${version.sequenceNumber}/xml">XML</a></td>
-        </tr>`,
-      )
-      .join("");
-    const newest = versions[versions.length - 1];
-    const listDefects = newest
-      ? defectIdsFromFixture(
-          trustedListStore.readFixtureMetadata(listKey, newest.sequenceNumber),
-        )
-      : [];
-    /* The list is titled by its SchemeName; the key stays visible as its identifier. */
-    const schemeName =
-      (newest &&
-        publicationReader.xmlVersion(listKey, newest.sequenceNumber)?.manifest
-          .trustedList.schemeName) ||
-      listKey;
-    const body = `${pageHero({
-      title: `${escapeHtml(schemeName)}${listDefects.length > 0 ? ` ${brokenBadge()}` : ""}`,
-      description: `<p>Trusted List <span class="data">${escapeHtml(listKey)}</span></p>`,
-    })}
-${brokenListSectionHtml(listDefects, "TS 119 612")}
-${pageSection(
-  `
-<div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
-<table class="catalogue-table">
-  <thead><tr><th>Sequence</th><th>Issue Date</th><th>Next Update</th><th>Signature</th><th>Open</th></tr></thead>
-  <tbody>${rows}</tbody>
-</table>`,
-  { intro: { title: "Versions", aside: countChip(versions.length) } },
-)}`;
-    sendHtml(res, 200, page(schemeName, body));
-  }
-
+  /**
+   * One page per XML Trusted List: the version picker, then the selected
+   * version — the latest when `requested` is undefined.
+   */
   async function serveTrustedListVersion(
     res: ServerResponse,
     listKey: string,
-    sequenceNumber: number,
+    requested: number | undefined,
   ): Promise<void> {
-    const artifacts = publicationReader.xmlVersion(listKey, sequenceNumber);
-    if (!artifacts) {
+    const versions = await publicationReader.versions(listKey);
+    const latest = versions[versions.length - 1]?.sequenceNumber;
+    const sequenceNumber = requested ?? latest;
+    const artifacts =
+      sequenceNumber === undefined
+        ? null
+        : publicationReader.xmlVersion(listKey, sequenceNumber);
+    if (!artifacts || sequenceNumber === undefined) {
       send404(res);
       return;
     }
@@ -1378,7 +1356,6 @@ ${pageSection(
       "xml",
     );
     const evaluation = stored ? parseTslInspector(stored) : null;
-    const latest = publicationReader.latestXmlSequence(listKey);
     let providers: readonly TslProvider[] = [];
     try {
       providers = readTrustedList(artifacts.xml).providers ?? [];
@@ -1386,6 +1363,10 @@ ${pageSection(
       // Keep the version page available when an intentionally broken XML
       // fixture cannot be parsed into provider details.
     }
+    const fixtureMetadata = trustedListStore.readFixtureMetadata(
+      listKey,
+      sequenceNumber,
+    );
     sendHtml(
       res,
       200,
@@ -1397,8 +1378,12 @@ ${pageSection(
           artifacts.manifest,
           evaluation?.summary ?? null,
           latest === sequenceNumber,
-          trustedListStore.readFixtureMetadata(listKey, sequenceNumber),
+          fixtureMetadata,
           providers,
+          `${versionPickerHtml(listKey, versions, sequenceNumber)}${brokenListSectionHtml(
+            defectIdsFromFixture(fixtureMetadata),
+            "TS 119 612",
+          )}`,
         ),
       ),
     );
@@ -1582,12 +1567,9 @@ ${pageSection(
    * (DESIGN.md §8): what the publisher does, how, and what to do next.
    */
   function catalogueHero(lastIssueDate: string | undefined): string {
-    /* Issue dates are ISO 8601; the brand shows dates as DD/MM/YYYY. */
-    const [year, month, day] = (lastIssueDate ?? "").slice(0, 10).split("-");
-    const lastIssue =
-      year && month && day
-        ? ` · Last issued <span class="data">${escapeHtml(`${day}/${month}/${year}`)}</span>`
-        : "";
+    const lastIssue = lastIssueDate
+      ? ` · Last issued <span class="data">${escapeHtml(displayDate(lastIssueDate))}</span>`
+      : "";
     return pageHero({
       title: "Published Lists",
       description: `<p>Browse here EUDI Trusted lists. For testing and debugging
@@ -1764,89 +1746,32 @@ ${pageSection(
     }
   }
 
-  async function serveListDetail(
-    res: ServerResponse,
-    s: PublicationStore,
-    listKey: string,
-  ): Promise<void> {
-    try {
-      const index = await s.loadIndex(listKey);
-      if (!index) {
-        send404(res, `List "${listKey}" not found`);
-        return;
-      }
-      let rows = "";
-      for (const v of index.versions) {
-        rows += `
-      <tr>
-        <td><a href="/lists/${escapeHtml(listKey)}/versions/${String(v.sequenceNumber)}">${String(v.sequenceNumber)}</a></td>
-        <td>${escapeHtml(v.issueDate)}</td>
-        <td>${escapeHtml(v.nextUpdateDate)}</td>
-        <td>${v.signatureValid ? "&#x2705; valid" : "&#x274C; invalid"}</td>
-        <td><a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="/api/v1/lists/${encodeURIComponent(listKey)}/versions/${String(v.sequenceNumber)}/lote">JSON</a> <a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="/lists/${encodeURIComponent(listKey)}/versions/${String(v.sequenceNumber)}/jades">JAdES</a></td>
-      </tr>`;
-      }
-      const latestVersion = index.versions[index.versions.length - 1];
-      const listDefects = latestVersion
-        ? defectIdsFromFixture(
-            s.readFixtureMetadata(listKey, latestVersion.sequenceNumber),
-          )
-        : [];
-      let schemeName = listKey;
-      const latestLote = latestVersion
-        ? await s.loadVersionBytes(
-            listKey,
-            latestVersion.sequenceNumber,
-            "lote",
-          )
-        : null;
-      if (latestLote) {
-        try {
-          schemeName = loteSchemeName(JSON.parse(latestLote)) ?? listKey;
-        } catch {
-          /* An unparseable LoTE keeps the key as the title. */
-        }
-      }
-      sendHtml(
-        res,
-        200,
-        page(
-          schemeName,
-          `${pageHero({
-            title: `${escapeHtml(schemeName)}${
-              listDefects.length > 0 ? ` ${brokenBadge()}` : ""
-            }`,
-            description: `<p>Trusted List <span class="data">${escapeHtml(listKey)}</span></p>`,
-          })}
-${brokenListSectionHtml(listDefects)}
-${pageSection(
-  `
-<div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
-<table class="catalogue-table">
-<thead><tr><th>Sequence</th><th>Issue Date</th><th>Next Update</th><th>Signature</th><th>Open</th></tr></thead>
-<tbody>${rows}</tbody>
-</table>`,
-  { intro: { title: "Versions", aside: countChip(index.versions.length) } },
-)}`,
-        ),
-      );
-    } catch {
-      send500(res, "list-detail-error");
-    }
-  }
-
+  /**
+   * One page per TS 119 602 list: the version picker, then the selected
+   * version — the latest when `requested` is undefined.
+   */
   async function serveVersionDetail(
     res: ServerResponse,
     s: PublicationStore,
     listKey: string,
-    sequence: number,
+    requested: number | undefined,
   ): Promise<void> {
     try {
+      const index = await s.loadIndex(listKey);
+      const versions = index?.versions ?? [];
+      if (versions.length === 0) {
+        send404(res, `List "${listKey}" not found`);
+        return;
+      }
+      const sequence =
+        requested ?? versions[versions.length - 1]!.sequenceNumber;
       const manifest = await s.loadManifest(listKey, sequence);
       if (!manifest) {
         send404(res, `Version ${sequence} not found`);
         return;
       }
+      const fixtureMetadata = s.readFixtureMetadata(listKey, sequence);
+      const defectIds = defectIdsFromFixture(fixtureMetadata);
       const loteData = await s.loadVersionBytes(listKey, sequence, "lote");
       let entityRows = "";
       let schemeName = listKey;
@@ -1886,11 +1811,13 @@ ${pageSection(
         page(
           `${schemeName} - Version ${sequence}`,
           `${pageHero({
-            title: `${escapeHtml(schemeName)} - Version ${sequence}`,
+            title: `${escapeHtml(schemeName)}${defectIds.length > 0 ? ` ${brokenBadge()}` : ""}`,
             description: `<p>Trusted List <span class="data">${escapeHtml(listKey)}</span></p>`,
           })}
+${versionPickerHtml(listKey, versions, sequence)}
+${brokenListSectionHtml(defectIds)}
 ${pageSection(`
-${fixturePanelHtml(s.readFixtureMetadata(listKey, sequence))}
+${fixturePanelHtml(fixtureMetadata)}
 <div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
 <div class="card">${panelHead("<h2>List Information</h2>")}
 <table class="kv-table">

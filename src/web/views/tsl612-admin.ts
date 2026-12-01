@@ -225,7 +225,11 @@ ${supersessionCard}
 `)}`;
 }
 
-/** The Downloads row and metadata of an XML version page. */
+/**
+ * The XML Trusted List page for one version. `leadSections` (the version
+ * picker and, for a broken fixture, its explanation) sit between the hero and
+ * the version's own section.
+ */
 export function trustedListVersionHtml(
   listKey: string,
   sequenceNumber: number,
@@ -234,6 +238,7 @@ export function trustedListVersionHtml(
   isLatest: boolean,
   fixtureMetadataJson: string | null = null,
   providers: readonly TslProvider[] = [],
+  leadSections = "",
 ): string {
   const base = `/api/v1/lists/${encodeURIComponent(listKey)}/versions/${sequenceNumber}`;
   const tsl = manifest.trustedList;
@@ -284,11 +289,11 @@ export function trustedListVersionHtml(
 </table>`
       : `<p class="field-help">No trusted service providers are recorded in this version.</p>`;
 
-  /* Titled by the list's SchemeName; the key stays visible as its identifier. */
+  /* Titled by the list's SchemeName; the version is named by the picker below. */
   return `${pageHero({
-    title: `${escape(tsl.schemeName || listKey)} - Version ${sequenceNumber}${manifest.fixture?.fixtureMode === "intentionally-broken" ? ` ${brokenBadge()}` : ""}`,
+    title: `${escape(tsl.schemeName || listKey)}${manifest.fixture?.fixtureMode === "intentionally-broken" ? ` ${brokenBadge()}` : ""}`,
     description: `<p>Trusted List <span class="data">${escape(listKey)}</span></p>`,
-  })}${pageSection(`
+  })}${leadSections}${pageSection(`
 ${latestNote}
 ${fixturePanelHtml(fixtureMetadataJson)}
 <div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>

@@ -1457,10 +1457,24 @@ API documentation offers opening the reference and downloading
 list and downloading the XML.
 
 **Sections that hold one distinct group open with a section intro**: the
-Catalogue's Trusted Lists and the list pages' Versions, each with a count chip;
-the broken-list explanation ("What is broken in this list") and the broken
-list confirmation's fixture evidence; the onboarding families; the
-administration groups, configured lists and applications.
+Catalogue's Trusted Lists, with a count chip; the broken-list explanation
+("What is broken in this list") and the broken list confirmation's fixture
+evidence; the onboarding families; the administration groups, configured lists
+and applications.
+
+**A Trusted List and its versions share one page** (`/lists/<key>`). Under the
+hero, a white band holds the **version picker**: a [§11](#form-row) form row
+with a `Version` select — newest first, each option
+`<n> · <DD/MM/YYYY issue date>`, the latest marked `· latest` — and a **Show**
+button. The page shows the latest version by default. Choosing a version moves
+to its permanent URL `/lists/<key>/versions/<n>`, which renders the same page
+with that version selected: the select submits on change, and without script
+the **Show** button submits `?version=<n>`, which the server redirects there. An
+older version adds a notice naming the latest, with a link back to the list.
+Below the picker come the selected version's broken-list explanation, if any,
+and its section of cards. There is no version table. The picker band is a
+control, not content, so `app.css` gives it a third of a page section's
+vertical padding.
 
 **The Certificate creation guide is a long page** ([§12](#long-page)): a
 contents bar, one anchored section per topic with its prose in `.prose`, and a
@@ -1483,7 +1497,7 @@ rather than in a third bar.
   departure from "forms sit directly on the section" in [§8](#8-layout--grid).
 - **A page whose one section is the form or record its hero names opens that
   section directly**, without a section intro: the provider and XML forms, the
-  creation forms, the application review pages, the version pages, settings,
+  creation forms, the application review pages, the Trusted List pages, settings,
   signing configuration, sign-in and error pages. Each of its groups is already
   a card with a panel head, and an intro repeating the hero title would say
   nothing.
@@ -1690,11 +1704,13 @@ error: a withdrawn notification is a normal end state, not a failure.
 
 ### Phase 10 EAA and QEAA
 
-The product now shows two standards. List and version pages are titled by the
+The product now shows two standards. Trusted List pages are titled by the
 list's published **SchemeName** — the English value of a LoTE's `SchemeName`,
 the XML `SchemeName`, both including their territory prefix as published —
 falling back to the list key only when no SchemeName is present. The list key
-stays visible as the hero description (`Trusted List <key>`), set in `.data`.
+stays visible as the hero description (`Trusted List <key>`), set in `.data`,
+and the version is named by the version picker; the browser title is
+`{SchemeName} - Version {n}`.
 There are no family, standard or format chips in the hero; the
 Catalogue row carries the family chips, and the Downloads card names the
 artifacts the version actually has. XML uses `ETSI TS 119 612` and
@@ -1767,11 +1783,10 @@ The latest version says it is also served at the stable
 `/lists/<key>/latest/trusted-list.xml` and `.sha2` URLs, so a reader knows there
 is an address that does not change.
 
-The XML list page shows no family chips, list-key chip or **Allowed service
-profiles** label under its title. It shows only its unwrapped versions table, from sequence 1 upward,
-matching the JSON list page. It also shows the same **Trust not evaluated**
-notice as the JSON page. Both standards use `{SchemeName} - Version {n}` on
-version pages, with the same notice repeated on each version page.
+The XML Trusted List page shows no family chips, list-key chip or **Allowed
+service profiles** label under its title. Like the JSON page, it opens with the
+version picker (newest first) and the **Trust not evaluated** notice repeats on
+every version shown.
 
 #### Create XML Trusted List
 

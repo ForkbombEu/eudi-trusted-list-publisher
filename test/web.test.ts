@@ -325,7 +325,7 @@ describe("Web UI", () => {
     expect(res.body).toContain("Test Wallet Provider");
   });
 
-  it("aligns JSON list and version headings with the XML presentation", async () => {
+  it("shows a JSON list as its latest version under the version picker", async () => {
     const list = await httpGet(`/lists/${storedKey}`);
     expect(list.status).toBe(200);
     /*
@@ -338,16 +338,17 @@ describe("Web UI", () => {
     expect(list.body).toContain(
       `<p>Trusted List <span class="data">${storedKey}</span></p>`,
     );
-    expect(list.body).toContain("<title>EU:Test Wallet Providers</title>");
+    expect(list.body).toContain(
+      "<title>EU:Test Wallet Providers - Version 1</title>",
+    );
     expect(list.body).not.toContain("chip-standard");
     expect(list.body).not.toContain("hero-facts");
     expect(list.body).not.toContain("Trusted List Family:");
-    expect(list.body).toContain("<th>Issue Date</th>");
-    expect(list.body).toContain("<th>Next Update</th>");
-    expect(list.body).toContain("<th>Signature</th>");
-    expect(list.body).toContain("<th>Open</th>");
-    expect(list.body).toContain(">JSON</a>");
-    expect(list.body).toContain(">JAdES</a>");
+    expect(list.body).not.toContain("<th>Sequence</th>");
+    expect(list.body).toContain(
+      '<option value="1" selected>1 · 01/01/2026 · latest</option>',
+    );
+    expect(list.body).toContain("Trusted Entity Name (TEName)");
     expect(list.body).toContain(
       "Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.",
     );
@@ -355,7 +356,7 @@ describe("Web UI", () => {
     const version = await httpGet(`/lists/${storedKey}/versions/1`);
     expect(version.status).toBe(200);
     expect(version.body).toContain(
-      '<h1 class="section-intro-title" id="page-title">EU:Test Wallet Providers - Version 1</h1>',
+      '<h1 class="section-intro-title" id="page-title">EU:Test Wallet Providers</h1>',
     );
     expect(version.body).toContain(
       `<p>Trusted List <span class="data">${storedKey}</span></p>`,

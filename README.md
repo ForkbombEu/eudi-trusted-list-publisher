@@ -106,10 +106,11 @@ docs**. In the Catalogue's **Trusted List Family** column, an XML list accepting
 both EAA and QEAA displays both family chips with a small gap. The **Trusted
 List** column names the list as plain text in its family's colour, so only the
 family column carries a filled chip.
-List and version pages are titled by the list's published SchemeName (for
-example `EU:Wallet Providers`), with the list key shown beneath it; version pages
-use `<SchemeName> - Version <n>`. XML histories run from sequence 1
-upward. The family chips appear on the Catalogue row. The
+Each Trusted List has one page, `/lists/<key>`, titled by its published
+SchemeName (for example `EU:Wallet Providers`) with the list key beneath it. A
+**Version** picker at the top selects the version shown below — the latest by
+default — and every version keeps its permanent URL
+`/lists/<key>/versions/<n>`. The family chips appear on the Catalogue row. The
 **Certificate creation** guide (footer, Resources) has a contents bar linking
 each topic.
 

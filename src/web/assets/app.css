@@ -879,6 +879,21 @@ textarea:focus {
   margin-top: var(--space-2);
 }
 
+/*
+  --- Version picker ---
+
+  A Trusted List page opens with one form row choosing the version shown
+  below it. It is a control, not content, so its white band is a third of a
+  page section's height.
+*/
+.page-section.version-picker {
+  padding: var(--space-8) 0;
+}
+
+.version-picker form {
+  margin-bottom: 0;
+}
+
 /* --- Trusted List creation --- */
 .tl-create-form fieldset {
   margin-top: var(--space-5);
