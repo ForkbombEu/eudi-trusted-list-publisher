@@ -12,7 +12,13 @@ import { deriveListKeyFromParts } from "../authoring/list-creation.js";
 import { writeSigningConfigWithEntry } from "../authoring/list-creation.js";
 import { loadSigningConfig } from "../authoring/signing-config.js";
 import { checkTrustedListSigningCertificate } from "./signing-certificate.js";
-import { evaluatePublishedTrustedList, publishTrustedList } from "./publish.js";
+import {
+  assessTrustedListCandidate,
+  commitTrustedListPublication,
+  evaluatePublishedTrustedList,
+  prepareTrustedListPublication,
+  type PreparedTrustedList,
+} from "./publish.js";
 import {
   defaultLotlPointer,
   type TrustedListConfigEntry,
@@ -36,10 +42,17 @@ import {
   schemeNameWithTerritory,
 } from "../model/lexical.js";
 import type { TrustedListStore } from "../publication/tsl-store.js";
-import type {
-  InspectorClient,
-  InspectorEvaluation,
+import {
+  unavailableInspectorEvaluation,
+  type InspectorClient,
+  type InspectorEvaluation,
 } from "../inspector/inspector.js";
+import {
+  DEFAULT_INSPECTOR_GATE_POLICY,
+  decideInspectorGate,
+  isInspectorGateEnabled,
+  type InspectorGatePolicy,
+} from "../inspector/publication-gate.js";
 import type { TrustedListInput } from "./model.js";
 
 export interface CreateTrustedListRequest {
@@ -97,6 +110,8 @@ export interface CreateTrustedListDeps {
   readonly store: TrustedListStore;
   readonly signingConfigPath: string;
   readonly inspectorClient?: InspectorClient | null;
+  /** Optional pre-commit Inspector gate; `off` by default. */
+  readonly inspectorGate?: InspectorGatePolicy | null;
   readonly publicBaseUrl?: string;
   readonly now?: () => Date;
 }
@@ -111,7 +126,13 @@ export type CreateTrustedListResult =
       /** Present only for an intentionally broken list. */
       readonly fixture?: FixtureMetadata;
     }
-  | { readonly success: false; readonly error: string };
+  | {
+      readonly success: false;
+      readonly error: string;
+      readonly code?: string;
+      /** The Inspector evidence behind a gate refusal, when it exists. */
+      readonly inspector?: InspectorEvaluation;
+    };
 
 type ResolvedCreateTrustedListRequest = Omit<
   CreateTrustedListRequest,
@@ -373,9 +394,10 @@ export async function createTrustedListList(
     },
   };
 
-  let published;
+  const source = `${deps.publicBaseUrl ?? ""}/lists/${listKey}/versions/1`;
+  let prepared: PreparedTrustedList;
   try {
-    published = publishTrustedList({
+    prepared = prepareTrustedListPublication({
       store: deps.store,
       listKey,
       family,
@@ -404,6 +426,47 @@ export async function createTrustedListList(
       error: `The first version could not be published: ${
         error instanceof Error ? error.message : String(error)
       }`,
+      code: "LOCAL_PREFLIGHT_FAILED",
+    };
+  }
+
+  /*
+    The blocking Inspector is an explicit opt-in and never applies to a
+    deliberate fixture. It assesses this exact XML before the store commit, so a
+    refusal leaves no version directory, no manifest and no signing
+    configuration entry behind.
+  */
+  let inspector: InspectorEvaluation | undefined;
+  const gate = deps.inspectorGate ?? DEFAULT_INSPECTOR_GATE_POLICY;
+  if (!broken && isInspectorGateEnabled(gate)) {
+    inspector = deps.inspectorClient
+      ? await assessTrustedListCandidate(deps.inspectorClient, prepared, source)
+      : unavailableInspectorEvaluation(
+          "No Trust Inspector client is configured, so the candidate was not assessed.",
+          "not-configured",
+        );
+    const decision = decideInspectorGate(gate, inspector);
+    if (!decision.allowed)
+      return {
+        success: false,
+        error: decision.assessment.incompleteReasons.length
+          ? `${decision.reason} ${decision.assessment.incompleteReasons.join(" ")}`
+          : (decision.reason ?? "The Inspector gate refused the candidate."),
+        code: "INSPECTOR_GATE_REJECTED",
+        inspector,
+      };
+  }
+
+  let published;
+  try {
+    published = commitTrustedListPublication(deps.store, prepared);
+  } catch (error) {
+    return {
+      success: false,
+      error: `The first version could not be published: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+      code: "STORE_FAILED",
     };
   }
 
@@ -419,13 +482,22 @@ export async function createTrustedListList(
     };
   }
 
-  let inspector: InspectorEvaluation | undefined;
-  if (deps.inspectorClient) {
+  if (inspector) {
+    try {
+      deps.store.writeInspectorEvaluation(
+        listKey,
+        published.sequenceNumber,
+        `${JSON.stringify(inspector, null, 2)}\n`,
+      );
+    } catch {
+      /* evidence only; the published version is already committed */
+    }
+  } else if (deps.inspectorClient) {
     inspector = await evaluatePublishedTrustedList(
       deps.store,
       deps.inspectorClient,
       published,
-      `${deps.publicBaseUrl ?? ""}/lists/${listKey}/versions/1`,
+      source,
     );
   }
 

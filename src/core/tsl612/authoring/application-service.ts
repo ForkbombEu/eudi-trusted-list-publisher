@@ -21,14 +21,27 @@
 import { subjectKeyIdentifierBase64 } from "../../model/x509-ski.js";
 import { readTrustedList } from "../read.js";
 import {
-  publishTrustedList,
+  assessTrustedListCandidate,
+  commitTrustedListPublication,
   evaluatePublishedTrustedList,
+  prepareTrustedListPublication,
+  type PreparedTrustedList,
 } from "../publish.js";
 import { getTslProfile } from "../registry.js";
 import { MAX_NEXT_UPDATE_MONTHS } from "../constants.js";
 import type { TrustedListConfigEntry } from "../list-config.js";
 import type { TrustedListStore } from "../../publication/tsl-store.js";
-import type { InspectorClient } from "../../inspector/inspector.js";
+import {
+  unavailableInspectorEvaluation,
+  type InspectorClient,
+  type InspectorEvaluation,
+} from "../../inspector/inspector.js";
+import {
+  DEFAULT_INSPECTOR_GATE_POLICY,
+  decideInspectorGate,
+  isInspectorGateEnabled,
+  type InspectorGatePolicy,
+} from "../../inspector/publication-gate.js";
 import type { TrustedListInput, TslProvider, TslService } from "../model.js";
 import {
   buildProvider,
@@ -48,6 +61,8 @@ export interface TslServiceResult<T> {
   readonly value?: T;
   readonly error?: string;
   readonly code?: string;
+  /** The Inspector evidence behind a gate refusal, when it exists. */
+  readonly inspector?: InspectorEvaluation;
 }
 
 function fail<T>(error: string, code = "REFUSED"): TslServiceResult<T> {
@@ -103,6 +118,8 @@ export interface TslApplicationServiceConfig {
    * a conformance statement.
    */
   readonly inspector?: InspectorClient | null;
+  /** Optional pre-commit Inspector gate; `off` by default. */
+  readonly inspectorGate?: InspectorGatePolicy | null;
   /** Base URL recorded as the Inspector's `source`. */
   readonly publicBaseUrl?: string;
   /** Whether this list, or this family, is approved automatically. */
@@ -455,9 +472,9 @@ export class TslApplicationService {
       if ("error" in built)
         return fail<TslApplicationRecord>(built.error, "DUPLICATE");
 
-      let published;
+      let prepared: PreparedTrustedList;
       try {
-        published = publishTrustedList({
+        prepared = prepareTrustedListPublication({
           store: this.config.store,
           listKey: fresh.listKey,
           family: fresh.family,
@@ -472,6 +489,25 @@ export class TslApplicationService {
         return fail<TslApplicationRecord>(
           error instanceof Error ? error.message : String(error),
           "PUBLICATION_FAILED",
+        );
+      }
+      const gate = await this.assessForGate(prepared);
+      if (!gate.allowed)
+        return {
+          ...fail<TslApplicationRecord>(
+            gate.error ?? "The Inspector gate refused the candidate.",
+            "INSPECTOR_GATE_REJECTED",
+          ),
+          inspector: gate.evaluation,
+        };
+
+      let published;
+      try {
+        published = commitTrustedListPublication(this.config.store, prepared);
+      } catch (error) {
+        return fail<TslApplicationRecord>(
+          error instanceof Error ? error.message : String(error),
+          "STORE_FAILED",
         );
       }
 
@@ -505,7 +541,7 @@ export class TslApplicationService {
         } satisfies TslPartialCommit;
       }
 
-      await this.evaluate(published);
+      await this.evaluate(published, gate.evaluation);
       return succeed(updated);
     });
   }
@@ -616,9 +652,9 @@ export class TslApplicationService {
       if ("error" in built)
         return fail<TslApplicationRecord>(built.error, "NOT_LISTED");
 
-      let published;
+      let prepared: PreparedTrustedList;
       try {
-        published = publishTrustedList({
+        prepared = prepareTrustedListPublication({
           store: this.config.store,
           listKey: fresh.listKey,
           family: fresh.family,
@@ -633,6 +669,25 @@ export class TslApplicationService {
         return fail<TslApplicationRecord>(
           error instanceof Error ? error.message : String(error),
           "PUBLICATION_FAILED",
+        );
+      }
+      const gate = await this.assessForGate(prepared);
+      if (!gate.allowed)
+        return {
+          ...fail<TslApplicationRecord>(
+            gate.error ?? "The Inspector gate refused the candidate.",
+            "INSPECTOR_GATE_REJECTED",
+          ),
+          inspector: gate.evaluation,
+        };
+
+      let published;
+      try {
+        published = commitTrustedListPublication(this.config.store, prepared);
+      } catch (error) {
+        return fail<TslApplicationRecord>(
+          error instanceof Error ? error.message : String(error),
+          "STORE_FAILED",
         );
       }
 
@@ -664,7 +719,7 @@ export class TslApplicationService {
         } satisfies TslPartialCommit;
       }
 
-      await this.evaluate(published);
+      await this.evaluate(published, gate.evaluation);
       return succeed(updated);
     });
   }
@@ -758,9 +813,57 @@ export class TslApplicationService {
     };
   }
 
+  /**
+   * Runs the optional pre-commit Inspector gate against the exact prepared
+   * XML. `off` returns immediately, so the default path still commits first and
+   * assesses afterwards. A missing client yields `unavailable`, which the
+   * configured availability policy decides on — never a pass.
+   */
+  private async assessForGate(prepared: PreparedTrustedList): Promise<{
+    allowed: boolean;
+    evaluation?: InspectorEvaluation;
+    error?: string;
+  }> {
+    const policy = this.config.inspectorGate ?? DEFAULT_INSPECTOR_GATE_POLICY;
+    if (!isInspectorGateEnabled(policy)) return { allowed: true };
+    const source = `${this.config.publicBaseUrl ?? ""}/lists/${prepared.listKey}/versions/${prepared.sequenceNumber}`;
+    const evaluation = this.config.inspector
+      ? await assessTrustedListCandidate(
+          this.config.inspector,
+          prepared,
+          source,
+        )
+      : unavailableInspectorEvaluation(
+          "No Trust Inspector client is configured, so the candidate was not assessed.",
+          "not-configured",
+        );
+    const decision = decideInspectorGate(policy, evaluation);
+    if (decision.allowed) return { allowed: true, evaluation };
+    return {
+      allowed: false,
+      evaluation,
+      error: decision.assessment.incompleteReasons.length
+        ? `${decision.reason} ${decision.assessment.incompleteReasons.join(" ")}`
+        : (decision.reason ?? "The Inspector gate refused the candidate."),
+    };
+  }
+
   private async evaluate(
-    published: Awaited<ReturnType<typeof publishTrustedList>>,
+    published: PreparedTrustedList,
+    evaluation?: InspectorEvaluation,
   ): Promise<void> {
+    if (evaluation) {
+      try {
+        this.config.store.writeInspectorEvaluation(
+          published.listKey,
+          published.sequenceNumber,
+          `${JSON.stringify(evaluation, null, 2)}\n`,
+        );
+      } catch {
+        /* the version is committed; a missing file reads as unavailable */
+      }
+      return;
+    }
     if (!this.config.inspector) return;
     const base = this.config.publicBaseUrl ?? "";
     const source = `${base}/lists/${published.listKey}/versions/${published.sequenceNumber}`;

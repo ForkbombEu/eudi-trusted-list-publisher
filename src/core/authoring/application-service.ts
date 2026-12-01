@@ -16,13 +16,25 @@ import { certificateDerBase64, toUtcDateTime } from "../model/lexical.js";
 import type { LoTEDocument } from "../model/types.js";
 import {
   InspectorClient,
+  unavailableInspectorEvaluation,
   type InspectorEvaluation,
+  type InspectorRequest,
 } from "../inspector/inspector.js";
+import {
+  DEFAULT_INSPECTOR_GATE_POLICY,
+  decideInspectorGate,
+  isInspectorGateEnabled,
+  type InspectorGatePolicy,
+} from "../inspector/publication-gate.js";
 import type { PublicationStore } from "../publication/store.js";
 import { validateEtsiStruct } from "../validate/validate.js";
 import { sign as signLote } from "../signing/signing.js";
 import { verify } from "../verification/verification.js";
-import { publish, PublicationError } from "../publication/manifest.js";
+import {
+  publish,
+  PublicationError,
+  type PublicationResult,
+} from "../publication/manifest.js";
 import { normalizeDefectSelectionForStandard } from "../defects/registry.js";
 import { unappliedSelectedDefects } from "../defects/fixture-metadata.js";
 import {
@@ -63,7 +75,16 @@ import {
 
 export type ServiceResult<T> =
   | { success: true; data: T; message?: string; warning?: string }
-  | { success: false; error: string };
+  | {
+      success: false;
+      error: string;
+      /** Stable machine-readable refusal, when one is known. */
+      errorCode?: string;
+      /** The Inspector evidence behind a gate refusal, when it exists. */
+      inspector?: InspectorEvaluation;
+      /** Local preflight findings behind a refusal. */
+      findings?: readonly string[];
+    };
 export interface PartialCommitResult {
   success: false;
   code: "PUBLICATION_COMMITTED_APPLICATION_STALE";
@@ -80,11 +101,39 @@ export type ProfilePublishApplicationResult =
 type CommitOutcome =
   | {
       success: true;
-      pubResult: Awaited<ReturnType<typeof publish>>;
+      pubResult: PublicationResult;
       storeResult: Awaited<ReturnType<PublicationStore["store"]>>;
       manifestHash: string;
+      /** Set when the post-commit evidence file could not be written. */
+      evidenceWarning?: string;
     }
-  | { success: false; error: string };
+  | {
+      success: false;
+      error: string;
+      errorCode?: string;
+      inspector?: InspectorEvaluation;
+      findings?: readonly string[];
+    };
+
+/** A validated, signed candidate that has not been written anywhere yet. */
+interface SignedCandidate {
+  pubResult: PublicationResult;
+  compact: string;
+  document: LoTEDocument;
+  broken: boolean;
+  defects: string[];
+  mutations: AppliedMutation[];
+  localValidationFailures: string[];
+  signingTime: Date;
+}
+type CandidateOutcome =
+  | { success: true; candidate: SignedCandidate }
+  | {
+      success: false;
+      error: string;
+      errorCode: string;
+      findings?: readonly string[];
+    };
 
 export interface PreparedPublication {
   success: true;
@@ -126,6 +175,8 @@ export class ApplicationService {
   readonly settingsStore: SettingsStore | null | undefined;
   /** Injected in tests so no assessment reaches the network. */
   readonly inspectorClient: InspectorClient | null | undefined;
+  /** Optional pre-commit Inspector gate; `off` by default. */
+  readonly inspectorGate: InspectorGatePolicy;
   private readonly listLocks = new Map<string, Promise<void>>();
   constructor(
     authoringStore: AuthoringStore,
@@ -133,12 +184,14 @@ export class ApplicationService {
     signingConfig?: SigningConfig | null,
     settingsStore?: SettingsStore | null,
     inspectorClient?: InspectorClient | null,
+    inspectorGate?: InspectorGatePolicy | null,
   ) {
     this.authoringStore = authoringStore;
     this.publicationStore = publicationStore;
     this.signingConfig = signingConfig;
     this.settingsStore = settingsStore;
     this.inspectorClient = inspectorClient;
+    this.inspectorGate = inspectorGate ?? DEFAULT_INSPECTOR_GATE_POLICY;
   }
   /**
    * Applies the administrator's auto-approve settings to a freshly submitted
@@ -381,7 +434,8 @@ export class ApplicationService {
         app.targetListKey,
       );
       if (!committed.success) return committed;
-      const { pubResult, manifestHash, storeResult } = committed;
+      const { pubResult, manifestHash, storeResult, evidenceWarning } =
+        committed;
       app.state = "published";
       app.publication = {
         listKey: pubResult.listKey,
@@ -407,12 +461,15 @@ export class ApplicationService {
         };
         return partial;
       }
-      let msg = "Application published successfully.";
-      let warning;
-      if (storeResult.indexWarning) {
-        warning = storeResult.indexWarning;
-      }
-      return { success: true, data: app, message: msg, warning };
+      const warnings = [storeResult.indexWarning, evidenceWarning].filter(
+        (item): item is string => Boolean(item),
+      );
+      return {
+        success: true,
+        data: app,
+        message: "Application published successfully.",
+        ...(warnings.length > 0 ? { warning: warnings.join(" ") } : {}),
+      };
     } catch (e) {
       const msg =
         e instanceof PublicationError
@@ -424,17 +481,27 @@ export class ApplicationService {
     }
   }
   /**
-   * Compiles, validates, signs, verifies, publishes, stores and assesses one
-   * assembled list. Publication and withdrawal differ only in how the entities
-   * were assembled, so the commit boundary itself is written once.
+   * Compiles, validates, signs, verifies and assembles one candidate without
+   * writing anything. The exact signed bytes are then what the optional
+   * Inspector gate assesses and what the store commits, so a rejection cannot
+   * leave a half-built version behind.
    */
-  private async compileSignAndStore(
+  private async prepareSignedCandidate(
     family: EnabledProfileFamily,
     input: AuthoringInput,
     listEntry: SigningConfigEntry,
     targetListKey: string,
-  ): Promise<CommitOutcome> {
-    const compileResult = compileForProfile(family, input);
+  ): Promise<CandidateOutcome> {
+    let compileResult;
+    try {
+      compileResult = compileForProfile(family, input);
+    } catch (e) {
+      return {
+        success: false,
+        error: e instanceof Error ? e.message : "Profile validation failed.",
+        errorCode: "PROFILE_VALIDATION_FAILED",
+      };
+    }
     /*
       A list declared broken stays broken for every version it emits. The defect
       selection lives on the signing configuration entry rather than being
@@ -449,10 +516,15 @@ export class ApplicationService {
     const broken = defects.length > 0;
     const etsiResult = await validateEtsiStruct(compileResult.document);
     if (!etsiResult.valid && !broken) {
-      const reasons = etsiResult.findings
-        .map((f) => `${f.path}: ${f.message}`)
-        .join("; ");
-      return { success: false, error: `ETSI validation failed: ${reasons}` };
+      const findings = etsiResult.findings.map(
+        (f) => `${f.path}: ${f.message}`,
+      );
+      return {
+        success: false,
+        error: `ETSI validation failed: ${findings.join("; ")}`,
+        errorCode: "ETSI_VALIDATION_FAILED",
+        findings,
+      };
     }
     const keyPem = readFileString(listEntry.keyFile);
     const certPem = readFileString(listEntry.certFile);
@@ -517,13 +589,19 @@ export class ApplicationService {
       return {
         success: false,
         error: `Selected defects were not applied: ${unapplied.join(", ")}.`,
+        errorCode: "DEFECT_NOT_APPLIED",
       };
     const verifyResult = await verify({
       compactJws: postSign.compact,
       certificatePem: postSign.certificatePem,
     });
     if (!verifyResult.valid) {
-      return { success: false, error: "Post-sign verification failed." };
+      return {
+        success: false,
+        error: "Post-sign verification failed.",
+        errorCode: "SIGNATURE_VERIFICATION_FAILED",
+        findings: verifyResult.findings.map((finding) => finding.message),
+      };
     }
     const pubResult = await publish({
       compactJws: postSign.compact,
@@ -534,12 +612,78 @@ export class ApplicationService {
       return {
         success: false,
         error: `Derived publication list key "${pubResult.listKey}" does not match target list key "${targetListKey}".`,
+        errorCode: "LIST_KEY_MISMATCH",
       };
     }
+    return {
+      success: true,
+      candidate: {
+        pubResult,
+        compact: postSign.compact,
+        document: preSign.document,
+        broken,
+        defects,
+        mutations,
+        localValidationFailures,
+        signingTime,
+      },
+    };
+  }
+
+  /**
+   * Compiles, validates, signs, verifies, optionally gates, publishes, stores
+   * and assesses one assembled list. Publication and withdrawal differ only in
+   * how the entities were assembled, so the commit boundary itself is written
+   * once.
+   */
+  private async compileSignAndStore(
+    family: EnabledProfileFamily,
+    input: AuthoringInput,
+    listEntry: SigningConfigEntry,
+    targetListKey: string,
+  ): Promise<CommitOutcome> {
+    const prepared = await this.prepareSignedCandidate(
+      family,
+      input,
+      listEntry,
+      targetListKey,
+    );
+    if (!prepared.success) return prepared;
+    const { candidate } = prepared;
+    const { pubResult } = candidate;
+
+    /*
+      The blocking Inspector is an explicit opt-in and never applies to a
+      deliberate fixture: a broken list exists to publish a known defect, so a
+      gate would refuse every one. It assesses the exact signed candidate
+      before the store commit, and its result becomes that version's evidence
+      when the commit is allowed.
+    */
+    let evaluation: InspectorEvaluation | undefined;
+    if (!candidate.broken && isInspectorGateEnabled(this.inspectorGate)) {
+      evaluation = await this.assessCandidate(
+        candidate.compact,
+        candidate.document,
+        `${targetListKey}/versions/${pubResult.sequenceNumber}/lote.jades`,
+      );
+      const decision = decideInspectorGate(this.inspectorGate, evaluation);
+      if (!decision.allowed) {
+        const details = decision.assessment.incompleteReasons;
+        return {
+          success: false,
+          error: details.length
+            ? `${decision.reason} ${details.join(" ")}`
+            : (decision.reason ?? "The Inspector gate refused the candidate."),
+          errorCode: "INSPECTOR_GATE_REJECTED",
+          inspector: evaluation,
+        };
+      }
+    }
+
     const manifestJson = JSON.stringify(pubResult.manifest, null, 2);
     const storeResult = await this.publicationStore.store(
       pubResult,
-      postSign.compact,
+      candidate.compact,
       pubResult.loteJson,
       manifestJson,
     );
@@ -549,24 +693,43 @@ export class ApplicationService {
       reached does not fail the publication — it is recorded as unavailable,
       which the version page reports as such rather than as conformance.
     */
-    const evaluation = await this.evaluateWithInspector(
-      pubResult.listKey,
-      pubResult.sequenceNumber,
-      postSign.compact,
-      preSign.document,
-    );
-    if (broken) {
+    if (!evaluation) {
+      evaluation = await this.assessCandidate(
+        candidate.compact,
+        candidate.document,
+        `${pubResult.listKey}/versions/${pubResult.sequenceNumber}/lote.jades`,
+      );
+    }
+    let evidenceWarning: string | undefined;
+    try {
+      this.publicationStore.writeInspectorEvaluation(
+        pubResult.listKey,
+        pubResult.sequenceNumber,
+        JSON.stringify(evaluation, null, 2),
+      );
+    } catch {
+      /*
+        The version is committed. A missing evidence file is reported, not
+        hidden: the version page will read it as unavailable, which is accurate,
+        and no caller is told a validation pass was recorded.
+      */
+      evidenceWarning = `Version ${pubResult.sequenceNumber} was published, but its Inspector evaluation could not be stored. It will read as unavailable.`;
+    }
+    if (candidate.broken) {
       try {
         this.publicationStore.writeFixtureMetadata(
           pubResult.listKey,
           pubResult.sequenceNumber,
           JSON.stringify(
             buildFixtureMetadata(
-              defects,
-              mutations,
-              [...localValidationFailures, ...pubResult.structuralFindings],
-              evaluation?.summary.locallyDecidableFailures ?? [],
-              signingTime,
+              candidate.defects,
+              candidate.mutations,
+              [
+                ...candidate.localValidationFailures,
+                ...pubResult.structuralFindings,
+              ],
+              evaluation.summary.locallyDecidableFailures ?? [],
+              candidate.signingTime,
               family,
             ),
             null,
@@ -582,6 +745,50 @@ export class ApplicationService {
       pubResult,
       storeResult,
       manifestHash: createHash("sha256").update(manifestJson).digest("hex"),
+      ...(evidenceWarning ? { evidenceWarning } : {}),
+    };
+  }
+
+  /**
+   * Assesses one signed artifact.
+   *
+   * `undefined` keeps the historical default client, while `null` is the
+   * explicit "integration disabled" value used by the web server when
+   * TLP_INSPECTOR_URL is empty. A disabled integration yields an unavailable
+   * evaluation and never a pass.
+   */
+  private async assessCandidate(
+    compactJades: string,
+    document: LoTEDocument,
+    source: string,
+  ): Promise<InspectorEvaluation> {
+    const client =
+      this.inspectorClient === undefined
+        ? new InspectorClient()
+        : this.inspectorClient;
+    if (!client)
+      return unavailableInspectorEvaluation(
+        "No Trust Inspector client is configured, so the candidate was not assessed.",
+        "not-configured",
+      );
+    return client.assess(this.inspectorRequest(compactJades, document, source));
+  }
+
+  private inspectorRequest(
+    compactJades: string,
+    document: LoTEDocument,
+    source: string,
+  ): InspectorRequest {
+    const schemeInformation = document.LoTE.ListAndSchemeInformation;
+    return {
+      compactJades,
+      source,
+      declared: {
+        mimeType: "application/jose",
+        loteType: schemeInformation.LoTEType,
+        schemeOperatorName: schemeInformation.SchemeOperatorName[0]?.value,
+        schemeTerritory: schemeInformation.SchemeTerritory,
+      },
     };
   }
 
@@ -744,7 +951,8 @@ export class ApplicationService {
         app.targetListKey,
       );
       if (!committed.success) return committed;
-      const { pubResult, manifestHash, storeResult } = committed;
+      const { pubResult, manifestHash, storeResult, evidenceWarning } =
+        committed;
       const record: PublicationRecord = {
         listKey: pubResult.listKey,
         sequenceNumber: pubResult.sequenceNumber,
@@ -767,6 +975,7 @@ export class ApplicationService {
       }
       const warnings = [
         storeResult.indexWarning,
+        evidenceWarning,
         withoutIdentity > 0
           ? `${withoutIdentity} service${withoutIdentity > 1 ? "s" : ""} carried no certificate, so no ServiceHistory instance could state a key identifier for ${withoutIdentity > 1 ? "them" : "it"}.`
           : undefined,
@@ -885,7 +1094,8 @@ export class ApplicationService {
         app.targetListKey,
       );
       if (!committed.success) return committed;
-      const { pubResult, manifestHash, storeResult } = committed;
+      const { pubResult, manifestHash, storeResult, evidenceWarning } =
+        committed;
       const record: PublicationRecord = {
         listKey: pubResult.listKey,
         sequenceNumber: pubResult.sequenceNumber,
@@ -910,8 +1120,12 @@ export class ApplicationService {
         success: true,
         data: app,
         message: `Registrar removed. Version ${pubResult.sequenceNumber} no longer lists "${name}" or its Registers.`,
-        ...(storeResult.indexWarning
-          ? { warning: storeResult.indexWarning }
+        ...(storeResult.indexWarning || evidenceWarning
+          ? {
+              warning: [storeResult.indexWarning, evidenceWarning]
+                .filter((item): item is string => Boolean(item))
+                .join(" "),
+            }
           : {}),
       };
     } catch (e) {
@@ -1114,18 +1328,11 @@ export class ApplicationService {
     compactJades: string,
     document: LoTEDocument,
   ): Promise<InspectorEvaluation> {
-    const client = this.inspectorClient ?? new InspectorClient();
-    const schemeInformation = document.LoTE.ListAndSchemeInformation;
-    const evaluation = await client.assess({
+    const evaluation = await this.assessCandidate(
       compactJades,
-      source: `${listKey}/versions/${sequenceNumber}/lote.jades`,
-      declared: {
-        mimeType: "application/jose",
-        loteType: schemeInformation.LoTEType,
-        schemeOperatorName: schemeInformation.SchemeOperatorName[0]?.value,
-        schemeTerritory: schemeInformation.SchemeTerritory,
-      },
-    });
+      document,
+      `${listKey}/versions/${sequenceNumber}/lote.jades`,
+    );
     try {
       this.publicationStore.writeInspectorEvaluation(
         listKey,

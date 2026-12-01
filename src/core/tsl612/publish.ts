@@ -80,6 +80,9 @@ export interface PublishedTrustedList {
   readonly fixture?: FixturePublicationResult;
 }
 
+/** A prepared version that has passed every local check but is not stored yet. */
+export type PreparedTrustedList = PublishedTrustedList;
+
 export interface FixturePublicationResult {
   readonly mutations: AppliedMutation[];
   /** Stable local check IDs that failed. See `LOCAL_FAILURE_IDS`. */
@@ -100,9 +103,9 @@ export interface FixturePublicationResult {
  *   healthy XML → pre-sign mutations → signing plan → sign
  *   → post-sign mutations → final bytes → .sha2 → store
  */
-export function publishTrustedList(
+export function prepareTrustedListPublication(
   options: PublishTrustedListOptions,
-): PublishedTrustedList {
+): PreparedTrustedList {
   const healthyXml = compileTrustedList(options.input);
   const fixture = options.fixture;
   const mutations: AppliedMutation[] = [];
@@ -232,8 +235,6 @@ export function publishTrustedList(
       : {}),
   });
 
-  options.store.store(finalXml, manifest);
-
   return {
     listKey: options.listKey,
     sequenceNumber: manifest.sequenceNumber,
@@ -248,6 +249,28 @@ export function publishTrustedList(
         }
       : {}),
   };
+}
+
+/**
+ * Commits a prepared version. This is the only write, so a refused Inspector
+ * gate or a local preflight failure cannot leave a version directory behind.
+ */
+export function commitTrustedListPublication(
+  store: TrustedListStore,
+  prepared: PreparedTrustedList,
+): PublishedTrustedList {
+  store.store(prepared.xml, prepared.manifest);
+  return prepared;
+}
+
+/** Convenience composition for callers that do not gate the candidate. */
+export function publishTrustedList(
+  options: PublishTrustedListOptions,
+): PublishedTrustedList {
+  return commitTrustedListPublication(
+    options.store,
+    prepareTrustedListPublication(options),
+  );
 }
 
 /**
@@ -321,6 +344,27 @@ function localFailuresOf(
 }
 
 /**
+ * Submits one version's exact XML to the Inspector without storing anything.
+ * A pre-commit gate and the post-commit evidence step assess the same bytes.
+ */
+export async function assessTrustedListCandidate(
+  client: InspectorClient,
+  published: PublishedTrustedList,
+  source: string,
+): Promise<InspectorEvaluation> {
+  return client.assess({
+    trustedListXml: published.xml,
+    source,
+    serviceTypes: published.manifest.trustedList.serviceTypes,
+    declared: {
+      mimeType: TSL_MEDIA_TYPE,
+      schemeOperatorName: published.manifest.trustedList.schemeOperatorName,
+      schemeTerritory: published.manifest.trustedList.schemeTerritory,
+    },
+  });
+}
+
+/**
  * Submits a published version to the Trust Inspector and stores the complete
  * response beside it. Never throws: an Inspector that cannot be reached is a
  * fact about the evaluation, not a reason to undo a publication.
@@ -331,16 +375,11 @@ export async function evaluatePublishedTrustedList(
   published: PublishedTrustedList,
   source: string,
 ): Promise<InspectorEvaluation> {
-  const evaluation = await client.assess({
-    trustedListXml: published.xml,
+  const evaluation = await assessTrustedListCandidate(
+    client,
+    published,
     source,
-    serviceTypes: published.manifest.trustedList.serviceTypes,
-    declared: {
-      mimeType: TSL_MEDIA_TYPE,
-      schemeOperatorName: published.manifest.trustedList.schemeOperatorName,
-      schemeTerritory: published.manifest.trustedList.schemeTerritory,
-    },
-  });
+  );
   try {
     store.writeInspectorEvaluation(
       published.listKey,

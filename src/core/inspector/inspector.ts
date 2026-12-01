@@ -476,6 +476,35 @@ export function deriveInspectorAssessment(
   };
 }
 
+/**
+ * An evaluation that records the absence of a verdict.
+ *
+ * Used when no Inspector client exists at all and when a client cannot be
+ * reached. In both cases the result is `unavailable`, never a pass: a
+ * publication assessment has to distinguish "nobody looked" from "nothing was
+ * wrong".
+ */
+export function unavailableInspectorEvaluation(
+  error: string,
+  inspectorBaseUrl: string,
+  evaluatedAt: string = new Date().toISOString(),
+): InspectorEvaluation {
+  return {
+    schemaVersion: INSPECTOR_EVALUATION_SCHEMA_VERSION,
+    summary: {
+      status: "unavailable",
+      error,
+      evaluatedAt,
+      inspectorBaseUrl,
+      assessment: {
+        local: "unavailable",
+        overall: "unavailable",
+        incompleteReasons: [error],
+      },
+    },
+  };
+}
+
 export class InspectorClient {
   readonly baseUrl: string;
   private readonly timeoutMs: number;
@@ -499,20 +528,8 @@ export class InspectorClient {
    */
   async assess(request: InspectorRequest): Promise<InspectorEvaluation> {
     const evaluatedAt = this.now().toISOString();
-    const unavailable = (error: string): InspectorEvaluation => ({
-      schemaVersion: INSPECTOR_EVALUATION_SCHEMA_VERSION,
-      summary: {
-        status: "unavailable",
-        error,
-        evaluatedAt,
-        inspectorBaseUrl: this.baseUrl,
-        assessment: {
-          local: "unavailable",
-          overall: "unavailable",
-          incompleteReasons: [error],
-        },
-      },
-    });
+    const unavailable = (error: string): InspectorEvaluation =>
+      unavailableInspectorEvaluation(error, this.baseUrl, evaluatedAt);
 
     const isXml = typeof request.trustedListXml === "string";
     const content = isXml ? request.trustedListXml! : request.compactJades;

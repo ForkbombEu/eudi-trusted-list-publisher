@@ -25,8 +25,15 @@ import {
 import type { TrustedListConfigEntry } from "../tsl612/list-config.js";
 import {
   InspectorClient,
+  unavailableInspectorEvaluation,
   type InspectorEvaluation,
 } from "../inspector/inspector.js";
+import {
+  DEFAULT_INSPECTOR_GATE_POLICY,
+  decideInspectorGate,
+  isInspectorGateEnabled,
+  type InspectorGatePolicy,
+} from "../inspector/publication-gate.js";
 import {
   applyPostSignDefects,
   applyPreSignDefects,
@@ -97,7 +104,14 @@ export interface CreateListSuccess {
   fixture?: FixtureMetadata;
 }
 export type CreateListResult =
-  CreateListSuccess | { success: false; error: string };
+  | CreateListSuccess
+  | {
+      success: false;
+      error: string;
+      code?: string;
+      /** The Inspector evidence behind a gate refusal, when it exists. */
+      inspector?: InspectorEvaluation;
+    };
 
 /**
  * The publication list key is derived from the territory and the scheme
@@ -145,6 +159,8 @@ export interface ListCreationDeps {
   publicationStore: PublicationStore;
   signingConfigPath: string;
   inspectorClient?: InspectorClient | null;
+  /** Optional pre-commit Inspector gate; `off` by default. */
+  inspectorGate?: InspectorGatePolicy | null;
   now?: () => Date;
 }
 
@@ -481,15 +497,13 @@ export async function createTrustedList(
       return {
         success: false,
         error: `Derived list key "${published.listKey}" does not match "${listKey}".`,
+        code: "LIST_KEY_MISMATCH",
       };
-    await deps.publicationStore.store(
-      published,
-      postSign.compact,
-      published.loteJson,
-      JSON.stringify(published.manifest, null, 2),
-    );
-    const client = deps.inspectorClient ?? new InspectorClient();
-    const inspector = await client.assess({
+    const client =
+      deps.inspectorClient === undefined
+        ? new InspectorClient()
+        : deps.inspectorClient;
+    const inspectorRequest = {
       compactJades: postSign.compact,
       source: `${listKey}/versions/1/lote.jades`,
       declared: {
@@ -498,7 +512,46 @@ export async function createTrustedList(
         schemeOperatorName: entry.schemeOperatorName,
         schemeTerritory: entry.schemeTerritory,
       },
-    });
+    };
+    /*
+      The blocking Inspector is an explicit opt-in and never applies to a
+      deliberate fixture. It assesses this exact signed candidate before the
+      store commit; a refusal leaves no version, no manifest and no signing
+      configuration entry behind.
+    */
+    let inspector: InspectorEvaluation | undefined;
+    const gate = deps.inspectorGate ?? DEFAULT_INSPECTOR_GATE_POLICY;
+    if (!broken && isInspectorGateEnabled(gate)) {
+      inspector = client
+        ? await client.assess(inspectorRequest)
+        : unavailableInspectorEvaluation(
+            "No Trust Inspector client is configured, so the candidate was not assessed.",
+            "not-configured",
+          );
+      const decision = decideInspectorGate(gate, inspector);
+      if (!decision.allowed)
+        return {
+          success: false,
+          error: decision.assessment.incompleteReasons.length
+            ? `${decision.reason} ${decision.assessment.incompleteReasons.join(" ")}`
+            : (decision.reason ?? "The Inspector gate refused the candidate."),
+          code: "INSPECTOR_GATE_REJECTED",
+          inspector,
+        };
+    }
+    await deps.publicationStore.store(
+      published,
+      postSign.compact,
+      published.loteJson,
+      JSON.stringify(published.manifest, null, 2),
+    );
+    if (!inspector)
+      inspector = client
+        ? await client.assess(inspectorRequest)
+        : unavailableInspectorEvaluation(
+            "No Trust Inspector client is configured, so the version was not assessed.",
+            "not-configured",
+          );
     try {
       deps.publicationStore.writeInspectorEvaluation(
         listKey,
@@ -515,7 +568,7 @@ export async function createTrustedList(
         defects,
         mutations,
         [...localValidationFailures, ...published.structuralFindings],
-        inspector.summary.locallyDecidableFailures ?? [],
+        inspector?.summary.locallyDecidableFailures ?? [],
         now,
         request.family,
       );

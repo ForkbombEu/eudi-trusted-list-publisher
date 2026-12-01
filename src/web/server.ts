@@ -60,6 +60,7 @@ import {
   inspectorStatusLabel,
   InspectorClient,
 } from "../core/inspector/inspector.js";
+import type { InspectorGatePolicy } from "../core/inspector/publication-gate.js";
 import { TrustedListStore } from "../core/publication/tsl-store.js";
 import { PublicationReader } from "../core/publication/reader.js";
 import { TslApplicationStore } from "../core/tsl612/authoring/application-store.js";
@@ -351,6 +352,11 @@ export interface ServerConfig {
    * `serve` passes TLP_INSPECTOR_URL, defaulting to the public Inspector.
    */
   inspectorBaseUrl?: string;
+  /**
+   * Optional pre-commit Inspector gate for ordinary publications. Absent means
+   * `off`: the version is committed first and assessed afterwards.
+   */
+  inspectorGate?: InspectorGatePolicy;
 }
 
 /** Constant-time string comparison that does not leak the compared length. */
@@ -757,6 +763,7 @@ export function createWebServer(config: ServerConfig) {
           ? findTrustedListConfig(signingConfig, listKey)
           : undefined,
       inspector: inspectorClient,
+      inspectorGate: config.inspectorGate,
       isAutoApprove: (family, listKey) =>
         settingsStore ? settingsStore.isAutoApprove(family, listKey) : false,
     });
@@ -801,6 +808,8 @@ export function createWebServer(config: ServerConfig) {
         store,
         signingConfig,
         settingsStore,
+        inspectorClient,
+        config.inspectorGate,
       );
   }
 
@@ -811,6 +820,8 @@ export function createWebServer(config: ServerConfig) {
       store,
       signingConfig,
       settingsStore,
+      inspectorClient,
+      config.inspectorGate,
     );
   }
 
@@ -2364,7 +2375,12 @@ ${pageSection(
         certFile: single("certFile"),
         defects,
       },
-      { publicationStore: store, signingConfigPath },
+      {
+        publicationStore: store,
+        signingConfigPath,
+        inspectorClient,
+        inspectorGate: config.inspectorGate,
+      },
     );
     if (result.success) reloadSigningConfig();
     return result;
@@ -2402,12 +2418,14 @@ ${pageSection(
           family: result.entry.family,
           schemeName: result.entry.schemeName,
           sequenceNumber: result.sequenceNumber,
-          inspectorStatus: inspectorStatusLabel(
-            result.inspector.summary,
-            result.inspector.report,
-          ),
-          inspectorProfile: result.inspector.summary.profile,
-          inspectorLevel: result.inspector.summary.conformanceLevel,
+          inspectorStatus: result.inspector
+            ? inspectorStatusLabel(
+                result.inspector.summary,
+                result.inspector.report,
+              )
+            : "Unavailable",
+          inspectorProfile: result.inspector?.summary.profile,
+          inspectorLevel: result.inspector?.summary.conformanceLevel,
           defects: result.entry.defects ?? [],
           expectedInspectorFailures: result.fixture?.expectedFailures.inspector,
           actualInspectorFailures: result.fixture?.actualFailures.inspector,
@@ -2550,7 +2568,7 @@ ${pageSection(
         schemeTerritory: result.entry.schemeTerritory,
         sequenceNumber: result.sequenceNumber,
         versionUrl: `/lists/${result.listKey}/versions/${result.sequenceNumber}`,
-        inspector: result.inspector.summary,
+        ...(result.inspector ? { inspector: result.inspector.summary } : {}),
         /*
           The GUI and the API create the same artifacts, so the API reports the
           same negative-fixture evidence the confirmation page shows.
@@ -3057,6 +3075,7 @@ ${pageSection(`
         store: trustedListStore,
         signingConfigPath,
         inspectorClient,
+        inspectorGate: config.inspectorGate,
         publicBaseUrl: requestPublicOrigin(req, url),
       },
     );
@@ -3300,6 +3319,7 @@ ${pageSection(fixturePanelHtml(JSON.stringify(result.fixture)), {
         store: trustedListStore,
         signingConfigPath,
         inspectorClient,
+        inspectorGate: config.inspectorGate,
         publicBaseUrl: requestPublicOrigin(req, url),
       },
     );

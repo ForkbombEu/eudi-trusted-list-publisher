@@ -196,8 +196,12 @@ export {
 } from "./tsl612/signing-certificate.js";
 export {
   publishTrustedList,
+  prepareTrustedListPublication,
+  commitTrustedListPublication,
+  assessTrustedListCandidate,
   evaluatePublishedTrustedList,
   type PublishedTrustedList,
+  type PreparedTrustedList,
 } from "./tsl612/publish.js";
 export {
   createTrustedListList,
@@ -237,6 +241,17 @@ export {
   type PublishPreview,
   type TslApplicationServiceConfig,
 } from "./tsl612/authoring/application-service.js";
+export {
+  DEFAULT_INSPECTOR_GATE_POLICY,
+  decideInspectorGate,
+  isInspectorGateEnabled,
+  parseInspectorGatePolicy,
+  type InspectorGateDecision,
+  type InspectorGateMode,
+  type InspectorGatePolicy,
+  type InspectorGatePolicyValue,
+} from "./inspector/publication-gate.js";
+export { unavailableInspectorEvaluation } from "./inspector/inspector.js";
 export { TslApplicationStore } from "./tsl612/authoring/application-store.js";
 export {
   parseTslSubmission,

@@ -27,6 +27,7 @@ import { PublicationStore } from "../core/publication/store.js";
 import type { AuthoringInput } from "../core/model/authoring.js";
 import type { LoTEDocument } from "../core/model/types.js";
 import { DEFAULT_INSPECTOR_BASE_URL } from "../core/inspector/inspector.js";
+import { parseInspectorGatePolicy } from "../core/inspector/publication-gate.js";
 import {
   auditCertificateRoles,
   renderCertificateRoleAudit,
@@ -455,6 +456,21 @@ program
     process.env["TLP_INSPECTOR_URL"] ?? DEFAULT_INSPECTOR_BASE_URL,
   )
   .option(
+    "--inspector-gate <mode>",
+    "Pre-commit Inspector gate for ordinary publications: off | block-on-fail",
+    process.env["TLP_INSPECTOR_GATE"] ?? "off",
+  )
+  .option(
+    "--inspector-gate-unavailable <policy>",
+    "When the gate is on, whether an unavailable Inspector blocks: allow | block",
+    process.env["TLP_INSPECTOR_GATE_UNAVAILABLE"] ?? "allow",
+  )
+  .option(
+    "--inspector-gate-incomplete <policy>",
+    "When the gate is on, whether an incomplete assessment blocks: allow | block",
+    process.env["TLP_INSPECTOR_GATE_INCOMPLETE"] ?? "allow",
+  )
+  .option(
     "--data-collection-gui",
     "Enable the data-collection/administration GUI",
     process.env["DATA_COLLECTION_GUI"] === "true",
@@ -508,6 +524,21 @@ program
       });
     }
 
+    let inspectorGate;
+    try {
+      inspectorGate = parseInspectorGatePolicy(
+        String(options.inspectorGate),
+        String(options.inspectorGateUnavailable),
+        String(options.inspectorGateIncomplete),
+      );
+    } catch (e) {
+      exitWithDiagnostic(1, {
+        status: "error",
+        message:
+          e instanceof Error ? e.message : "Invalid Inspector gate policy",
+      });
+    }
+
     const guiEnabled = options.dataCollectionGui === true;
 
     const server = createWebServer({
@@ -522,6 +553,7 @@ program
       signingConfigPath: guiEnabled ? options.signingConfig : undefined,
       certificatesDir: guiEnabled ? options.certificatesDir : undefined,
       inspectorBaseUrl: String(options.inspectorUrl ?? ""),
+      inspectorGate,
     });
 
     server.listen(port, host, () => {

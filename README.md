@@ -285,6 +285,9 @@ cp .env.example .env
 | `ADMIN_USER`, `ADMIN_PASSWORD` | When **both** are set, `/admin` asks for a username and password instead of a token. **Secrets.**                                                                                      |
 | `TLP_CERTIFICATES_DIR`         | Root for key/certificate pairs generated from the administration UI. Without it, server-side generation is disabled and the form says so.                                              |
 | `TLP_INSPECTOR_URL`            | Trust Inspector base URL. `serve` defaults to `https://trust-inspector.credimi.io`. Set it to an empty string to disable the integration, so no published artifact leaves the process. |
+| `TLP_INSPECTOR_GATE`           | `off` (default) assesses after the commit and never blocks it. `block-on-fail` assesses the exact signed candidate before the commit. Broken fixtures are never gated. |
+| `TLP_INSPECTOR_GATE_UNAVAILABLE` | When the gate is on: `allow` (default) or `block` an assessment that produced no verdict. |
+| `TLP_INSPECTOR_GATE_INCOMPLETE`  | When the gate is on: `allow` (default) or `block` an assessment that is not final. |
 | `TLP_PUBLICATION_DIR`          | Publication root. Default `./publications`.                                                                                                                                            |
 | `AUTHORING_DIR`                | Mutable application records. Default `./authoring`.                                                                                                                                    |
 | `TLP_HOST`, `TLP_PORT`         | Bind address and port. Defaults `127.0.0.1` and `8080`.                                                                                                                                |
@@ -695,6 +698,23 @@ version page shows the neutral **Unavailable** badge with the reason. A fixture
 whose mutation prevents classification (the invalid-namespace one does) therefore
 records `unavailable`, not `pass`, and its `standardApplicability` and
 `artifactKind` are kept so a reader can see why.
+
+#### Optional pre-commit Inspector gate
+
+By default the Inspector runs after the immutable commit and cannot fail a
+publication. `TLP_INSPECTOR_GATE=block-on-fail` moves the assessment in front of
+the store commit for ordinary publications, using the exact signed candidate
+that would be written. A rejection returns the evaluation and writes nothing:
+no version directory, manifest, latest pointer or sequence is consumed. The
+assessment is reused as the version's evidence when the commit is allowed.
+
+`TLP_INSPECTOR_GATE_UNAVAILABLE` and `TLP_INSPECTOR_GATE_INCOMPLETE` name what
+those outcomes mean under the gate (`allow` or `block`). `incomplete` is never
+treated as conformance, and `unavailable` is never recorded as a pass — the
+policies change only whether the commit proceeds. Intentionally broken fixtures
+skip the gate: their purpose is to publish a known defect, so gating them would
+refuse every one. Local schema, profile and signature preflight always runs
+first and never depends on a network service.
 
 #### Data migration and backward compatibility
 

@@ -605,6 +605,13 @@ version 1's.
 evaluation (`?view=1` renders instead of downloading); a 404 means unavailable,
 which the response body states is not a conformance claim.
 
+`TLP_INSPECTOR_GATE` optionally moves the assessment before the store commit for
+ordinary publications (`block-on-fail`). It runs on the exact signed candidate
+and reuses the result as evidence. `TLP_INSPECTOR_GATE_UNAVAILABLE` and
+`TLP_INSPECTOR_GATE_INCOMPLETE` state whether an unavailable or incomplete
+assessment blocks; neither is ever recorded as a pass. Broken fixtures skip the
+gate. The default remains post-commit, nonblocking evidence.
+
 ### Trusted List creation
 
 `src/core/authoring/list-creation.ts` declares a Trusted List and publishes its
