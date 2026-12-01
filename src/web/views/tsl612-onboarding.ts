@@ -17,6 +17,7 @@ import {
   CERTIFICATE_GUIDE_PATH,
 } from "./certificate-guide.js";
 import { getTslProfile, type TslFamily } from "../../core/tsl612/registry.js";
+import { pageHero, pageSection, panelHead } from "./layout.js";
 
 export interface TrustedListOption {
   readonly key: string;
@@ -156,22 +157,24 @@ function trustedListForm(
 
   const kind = v["registrationIdentifierKind"] ?? "national";
 
-  return `
-<h1>${escape(copy.title)}</h1>
-<p class="lead lead-wide">${escape(copy.lead)}</p>
-<p>${familyChip(copy.family)} <span class="chip chip-standard">ETSI TS 119 612</span> <span class="chip chip-format">XML / XAdES-B-B</span></p>
+  const hero = pageHero({
+    title: escape(copy.title),
+    description: `<p>${escape(copy.lead)}</p>`,
+    meta: `${familyChip(copy.family)} ${xmlStandardChips()}`,
+  });
 
+  return `
+${hero}
+${pageSection(`
 <form method="post" action="${escape(copy.action)}" class="onboarding-form">
 
-  <div class="card">
-    <h2>Trusted List</h2>
+  <div class="card">${panelHead("<h2>Trusted List</h2>")}
     ${listSelect}
     ${territory}
     ${fieldError("listKey")}
   </div>
 
-  <div class="card">
-    <h2>Trust Service Provider</h2>
+  <div class="card">${panelHead("<h2>Trust Service Provider</h2>")}
     ${field("tspName", "TSP legal name", v, errors, {
       required: true,
       help: "The exact registered legal name. It is published as <code>TSPName</code>.",
@@ -200,8 +203,7 @@ function trustedListForm(
     })}
   </div>
 
-  <div class="card">
-    <h2>Address and contact</h2>
+  <div class="card">${panelHead("<h2>Address and contact</h2>")}
     ${field("streetAddress", "Street address", v, errors, { required: true })}
     ${field("locality", "Locality", v, errors, { required: true })}
     ${field("stateOrProvince", "State or province", v, errors, {})}
@@ -225,8 +227,7 @@ function trustedListForm(
     })}
   </div>
 
-  <div class="card">
-    <h2>Service</h2>
+  <div class="card">${panelHead("<h2>Service</h2>")}
     <p class="field-help">The service is published with type <code>${escape(profile.serviceTypeIdentifier)}</code>.</p>
     ${field("serviceName", "Service name", v, errors, { required: true })}
     <div class="form-group">
@@ -269,8 +270,7 @@ function trustedListForm(
     })}
   </div>
 
-  <div class="card">
-    <h2>${escape(copy.evidenceLabel)}</h2>
+  <div class="card">${panelHead(`<h2>${escape(copy.evidenceLabel)}</h2>`)}
     ${field("evidence", copy.evidenceLabel, v, errors, {
       required: true,
       rows: 5,
@@ -278,15 +278,15 @@ function trustedListForm(
     })}
   </div>
 
-  <div class="card">
-    <h2>Status and lifecycle</h2>
+  <div class="card">${panelHead("<h2>Status and lifecycle</h2>")}
     <p>${copy.statusCard}</p>
   </div>
 
   <div class="form-actions">
     <button type="submit" class="btn btn-primary btn-md">Submit application</button>
   </div>
-</form>`;
+</form>
+`)}`;
 }
 
 export function eaaProviderFormHtml(

@@ -328,7 +328,9 @@ describe("Web UI", () => {
   it("aligns JSON list and version headings with the XML presentation", async () => {
     const list = await httpGet(`/lists/${storedKey}`);
     expect(list.status).toBe(200);
-    expect(list.body).toContain(`<h1>${storedKey}</h1>`);
+    expect(list.body).toContain(
+      `<h1 class="section-intro-title" id="page-title">${storedKey}</h1>`,
+    );
     expect(list.body).toContain("ETSI TS 119 602");
     expect(list.body).toContain("JSON / JAdES-B-B");
     expect(list.body).not.toContain("Trusted List Family:");
@@ -344,7 +346,9 @@ describe("Web UI", () => {
 
     const version = await httpGet(`/lists/${storedKey}/versions/1`);
     expect(version.status).toBe(200);
-    expect(version.body).toContain(`<h1>${storedKey} - Version 1</h1>`);
+    expect(version.body).toContain(
+      `<h1 class="section-intro-title" id="page-title">${storedKey} - Version 1</h1>`,
+    );
     expect(version.body).toContain("ETSI TS 119 602");
     expect(version.body).toContain("JSON / JAdES-B-B");
     expect(version.body).not.toContain("Trusted List Family:");
@@ -440,13 +444,13 @@ describe("JSON API", () => {
 });
 
 describe("Branding", () => {
-  it("serves favicon from HITL asset", async () => {
+  it("serves the Credimi mark as the favicon", async () => {
     const res = await httpGet("/favicon.svg");
     expect(res.status).toBe(200);
     expect(res.contentType).toContain("image/svg+xml");
   });
 
-  it("serves style.css from HITL asset", async () => {
+  it("serves the brand stylesheet", async () => {
     const res = await httpGet("/assets/style.css");
     expect(res.status).toBe(200);
     expect(res.contentType).toContain("text/css");
@@ -457,20 +461,70 @@ describe("Branding", () => {
     expect(res.status).toBe(200);
   });
 
-  it("runtime assets match canonical HITL sources byte-for-byte", async () => {
+  it("serves the fonts style.css declares, relative to it, byte-exact", async () => {
+    const css = readFileSync(
+      resolve(__dirname, "..", "brand", "style.css"),
+      "utf-8",
+    );
+    /* The capture group always participates in a match. */
+    const urls = [...css.matchAll(/url\('([^']+)'\)/g)].map((m) => m[1]!);
+    expect(urls).toEqual([
+      "fonts/InterVariable.ttf",
+      "fonts/SourceCodeProVariable.ttf",
+    ]);
+    for (const url of urls) {
+      const res = await fetch(new URL(`/assets/${url}`, baseUrl));
+      expect(res.status, url).toBe(200);
+      expect(res.headers.get("content-type")).toBe("font/ttf");
+      const served = Buffer.from(await res.arrayBuffer());
+      const canonical = readFileSync(resolve(__dirname, "..", "brand", url));
+      expect(served.equals(canonical), url).toBe(true);
+    }
+  });
+
+  it("serves no asset subdirectory other than fonts/", async () => {
+    expect((await httpGet("/assets/views/layout.ts")).status).toBe(404);
+    expect((await httpGet("/assets/fonts/missing.ttf")).status).toBe(404);
+    expect((await httpGet("/assets/fonts/sub/InterVariable.ttf")).status).toBe(
+      404,
+    );
+  });
+
+  it("runtime assets match canonical brand sources byte-for-byte", async () => {
     const canonicalCss = readFileSync(
-      resolve(__dirname, "..", "HITL", "style.css"),
+      resolve(__dirname, "..", "brand", "style.css"),
       "utf-8",
     );
     const res = await httpGet("/assets/style.css");
     expect(res.body).toBe(canonicalCss);
 
     const canonicalLogo = readFileSync(
-      resolve(__dirname, "..", "HITL", "credimi_logo.svg"),
+      resolve(__dirname, "..", "brand", "logos", "credimi_logo.svg"),
       "utf-8",
     );
     const logoRes = await httpGet("/assets/credimi_logo.svg");
     expect(logoRes.body).toBe(canonicalLogo);
+  });
+
+  it("closes the footer with the ForkBomb attribution, then the Extras strip", async () => {
+    const res = await httpGet("/");
+    const attribution = res.body.indexOf(
+      'Proudly developed by <a href="https://forkbomb.solutions/" target="_blank" rel="noopener">ForkBomb BV</a>',
+    );
+    const extras = res.body.indexOf('class="credimi-extras-bar-footer"');
+    expect(attribution).toBeGreaterThan(res.body.indexOf("<footer"));
+    expect(extras).toBeGreaterThan(attribution);
+  });
+
+  it("opens every page with the hero band and follows it with a section", async () => {
+    for (const path of ["/", "/nonexistent"]) {
+      const res = await httpGet(path);
+      const hero = res.body.indexOf('<section class="hero-band"');
+      expect(hero, path).toBeGreaterThan(res.body.indexOf("<main"));
+      expect(
+        res.body.indexOf('<section class="page-section', hero),
+      ).toBeGreaterThan(hero);
+    }
   });
 
   it("browser console signature present in HTML pages", async () => {
@@ -579,9 +633,9 @@ describe("HTTP correctness", () => {
     expect(res.body).toContain('<footer class="footer">');
   });
 
-  it("negative logo is byte-for-byte HITL copy", async () => {
+  it("negative logo is byte-for-byte brand copy", async () => {
     const canonical = readFileSync(
-      resolve(__dirname, "..", "HITL", "credimi_logo_negative.svg"),
+      resolve(__dirname, "..", "brand", "logos", "credimi_logo_negative.svg"),
       "utf-8",
     );
     const res = await httpGet("/assets/credimi_logo_negative.svg");

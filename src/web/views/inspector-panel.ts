@@ -4,6 +4,7 @@ import type {
 } from "../../core/inspector/inspector.js";
 import { parseFixtureMetadata } from "../../core/defects/fixture-metadata.js";
 import { stageLabel } from "./broken-list.js";
+import { panelHead } from "./layout.js";
 
 /**
  * The Trust Inspector card on a version page, and the three download buttons
@@ -79,7 +80,7 @@ export function inspectorPanelHtml(
   if (!evaluation) {
     return `
 <div class="card">
-  <h2>Trust Inspector</h2>
+  ${panelHead("<h2>Trust Inspector</h2>")}
   <table class="kv-table">
     <tr><th>Inspector status</th><td>${STATUS_BADGE.unavailable}</td></tr>
     <tr><th>Reason</th><td>No evaluation is stored for this version. It was
@@ -131,7 +132,7 @@ export function inspectorPanelHtml(
 
   return `
 <div class="card">
-  <h2>Trust Inspector</h2>
+  ${panelHead("<h2>Trust Inspector</h2>")}
   <table class="kv-table">
 ${rows}
   </table>
@@ -149,7 +150,7 @@ export function versionDownloadsHtml(
   const key = escapeHtml(listKey);
   return `
 <div class="card">
-  <h2>Downloads</h2>
+  ${panelHead("<h2>Downloads</h2>")}
   <p class="version-downloads">
     <a class="btn btn-primary btn-md" href="${base}/lote?download=1"
       download="${key}-v${sequence}-lote.json">JSON</a>
@@ -211,7 +212,7 @@ This version was generated with ${defects.length} deliberate defect${
 A failing Trust Inspector verdict below is the expected outcome, not a
 publication error.</div>
 <div class="card">
-  <h2>Negative fixture</h2>
+  ${panelHead("<h2>Negative fixture</h2>")}
   <table class="kv-table">
     <tr><th>Fixture mode</th><td><code>${escapeHtml(metadata.fixtureMode)}</code></td></tr>
     <tr><th>Standard</th><td>${escapeHtml(metadata.standard)}</td></tr>

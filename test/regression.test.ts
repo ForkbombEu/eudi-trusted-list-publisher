@@ -759,42 +759,82 @@ describe("HTTP correctness", () => {
 // 6. Asset verification
 // ============================================================
 describe("Asset verification", () => {
-  it("negative logo matches HITL original byte-for-byte", () => {
-    const canonical = readFileSync(
-      resolve(__dirname, "..", "HITL", "credimi_logo_negative.svg"),
-      "utf-8",
-    );
-    const runtime = readFileSync(
-      resolve(
-        __dirname,
-        "..",
-        "src",
-        "web",
-        "assets",
-        "credimi_logo_negative.svg",
-      ),
-      "utf-8",
-    );
-    expect(runtime).toBe(canonical);
+  const brandDir = resolve(__dirname, "..", "brand");
+  const runtimeDir = resolve(__dirname, "..", "src", "web", "assets");
+
+  it("every runtime brand asset is a byte-for-byte copy of brand/", () => {
+    const assets = [
+      { brand: "style.css", rt: "style.css" },
+      { brand: "fonts/InterVariable.ttf", rt: "fonts/InterVariable.ttf" },
+      {
+        brand: "fonts/InterVariable.OFL.txt",
+        rt: "fonts/InterVariable.OFL.txt",
+      },
+      {
+        brand: "fonts/SourceCodeProVariable.ttf",
+        rt: "fonts/SourceCodeProVariable.ttf",
+      },
+      {
+        brand: "fonts/SourceCodeProVariable.OFL.txt",
+        rt: "fonts/SourceCodeProVariable.OFL.txt",
+      },
+      { brand: "logos/credimi_logo.svg", rt: "credimi_logo.svg" },
+      {
+        brand: "logos/credimi_logo_negative.svg",
+        rt: "credimi_logo_negative.svg",
+      },
+      { brand: "logos/credimi_logo-transp.svg", rt: "credimi_logo-transp.svg" },
+      {
+        brand: "logos/credimi_logo-transp_white.svg",
+        rt: "credimi_logo-transp_white.svg",
+      },
+    ];
+    for (const { brand, rt } of assets) {
+      const canonical = readFileSync(resolve(brandDir, brand));
+      const runtime = readFileSync(resolve(runtimeDir, rt));
+      expect(
+        runtime.equals(canonical),
+        `${rt} differs from brand/${brand}`,
+      ).toBe(true);
+    }
   });
 
-  it("all HITL assets match runtime copies", () => {
-    const assets = [
-      { hitl: "credimi_logo.svg", rt: "credimi_logo.svg" },
-      { hitl: "credimi_logo_negative.svg", rt: "credimi_logo_negative.svg" },
-      { hitl: "style.css", rt: "style.css" },
-    ];
-    for (const { hitl, rt } of assets) {
-      const canonical = readFileSync(
-        resolve(__dirname, "..", "HITL", hitl),
-        "utf-8",
-      );
-      const runtime = readFileSync(
-        resolve(__dirname, "..", "src", "web", "assets", rt),
-        "utf-8",
-      );
-      expect(runtime).toBe(canonical);
+  it("the frozen logos still match their DESIGN.md §1 SHA-256 pins", () => {
+    const pins: Record<string, string> = {
+      "credimi_logo.svg":
+        "031885760a9165e9d8d49eab45baca30ba5ed8dd1fbf0b4699fba2de5dc4feac",
+      "credimi_logo_negative.svg":
+        "32df33f9f5ffa696d452e1f65f5d6738b920415c5114db4b010af1f997a8cb3a",
+      "credimi_logo-transp.svg":
+        "8407a3ed0beddc137599f71498f1ca8e68766a2684dba80093ea25e17173eef7",
+      "credimi_logo-transp_white.svg":
+        "196017744fca7d3836720995aca8c55c8531908e8dcdafc5ca5e7b48ef8f7e10",
+    };
+    for (const [name, sha256] of Object.entries(pins)) {
+      const digest = createHash("sha256")
+        .update(readFileSync(resolve(brandDir, "logos", name)))
+        .digest("hex");
+      expect(digest, name).toBe(sha256);
     }
+  });
+
+  /*
+    AGENTS.md Lint: a `var(--x)` whose property is defined nowhere in the
+    cascade drops its declaration silently, so the page shows nothing wrong.
+  */
+  it("references no undefined CSS custom property", () => {
+    const css = ["style.css", "app.css"]
+      .map((name) => readFileSync(resolve(runtimeDir, name), "utf-8"))
+      .join("\n");
+    const defined = new Set(
+      [...css.matchAll(/(--[\w-]+)\s*:/g)].map((match) => match[1]),
+    );
+    const undefinedRefs = [
+      ...new Set(
+        [...css.matchAll(/var\(\s*(--[\w-]+)/g)].map((match) => match[1]),
+      ),
+    ].filter((name) => !defined.has(name));
+    expect(undefinedRefs).toEqual([]);
   });
 });
 

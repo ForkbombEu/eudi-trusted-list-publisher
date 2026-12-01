@@ -11,6 +11,7 @@ import { familyChip, listChip } from "./colors.js";
 import { brokenBadge } from "./broken-list.js";
 import { fixturePanelHtml } from "./inspector-panel.js";
 import { xmlStandardChips } from "./tsl612-onboarding.js";
+import { pageHero, pageSection, panelHead } from "./layout.js";
 import { getTslProfile } from "../../core/tsl612/registry.js";
 import type { TslApplicationRecord } from "../../core/tsl612/authoring/application-model.js";
 import type { PublishPreview } from "../../core/tsl612/authoring/application-service.js";
@@ -62,16 +63,21 @@ export function tslApplicationsHtml(
   records: readonly TslApplicationRecord[],
 ): string {
   if (records.length === 0)
-    return `<h1>XML Trusted List applications</h1>
-      <p>${xmlStandardChips()}</p>
-      <p>No EAA or QEAA application has been submitted yet.</p>`;
-  return `
-<h1>XML Trusted List applications</h1>
-<p>${xmlStandardChips()}</p>
+    return `${pageHero({
+      title: "XML Trusted List applications",
+      meta: xmlStandardChips(),
+    })}${pageSection(`
+<p>No EAA or QEAA application has been submitted yet.</p>
+`)}`;
+  return `${pageHero({
+    title: "XML Trusted List applications",
+    meta: xmlStandardChips(),
+  })}${pageSection(`
 <table class="catalogue-table">
   <thead><tr><th>Id</th><th>Family</th><th>Trusted List</th><th>TSP</th><th>State</th><th>Submitted</th></tr></thead>
   <tbody>${records.map(tslApplicationRow).join("")}</tbody>
-</table>`;
+</table>
+`)}`;
 }
 
 export interface TslApplicationDetailInput {
@@ -96,10 +102,10 @@ export function tslApplicationDetailHtml(
     : "";
 
   const previewCard = input.previewError
-    ? `<div class="card"><h2>Cumulative publication</h2>
+    ? `<div class="card">${panelHead("<h2>Cumulative publication</h2>")}
          <div class="notice notice-warning">${escape(input.previewError)}</div></div>`
     : input.preview
-      ? `<div class="card"><h2>Cumulative publication</h2>
+      ? `<div class="card">${panelHead("<h2>Cumulative publication</h2>")}
           <table class="kv-table"><tbody>
             ${row("Existing providers", String(input.preview.existingProviders))}
             ${row("Resulting providers", String(input.preview.resultingProviders))}
@@ -116,8 +122,8 @@ export function tslApplicationDetailHtml(
       `<form method="post" action="/admin/xml-applications/${escape(record.id)}/approve"><button type="submit" class="btn btn-primary btn-md">Approve</button></form>`,
     );
     actions.push(
-      `<form method="post" action="/admin/xml-applications/${escape(record.id)}/reject">
-         <input type="text" name="note" placeholder="Reason" required>
+      `<form class="form-row" method="post" action="/admin/xml-applications/${escape(record.id)}/reject">
+         <span class="form-field form-field-grow"><input type="text" name="note" placeholder="Reason" aria-label="Rejection reason" required></span>
          <button type="submit" class="btn btn-secondary btn-md">Reject</button>
        </form>`,
     );
@@ -132,7 +138,7 @@ export function tslApplicationDetailHtml(
     actions.push(
       `<form method="post" action="/admin/xml-applications/${escape(record.id)}/supersede"
              onsubmit="return confirm('${escape(profile.lifecycleActionLabel)} — this publishes a new immutable version and cannot be undone. Continue?')">
-         <button type="submit" class="btn btn-danger btn-md">${escape(profile.lifecycleActionLabel)}</button>
+         <button type="submit" class="btn btn-destructive btn-md">${escape(profile.lifecycleActionLabel)}</button>
        </form>`,
     );
   }
@@ -143,7 +149,7 @@ export function tslApplicationDetailHtml(
   }
 
   const publicationCard = record.publication
-    ? `<div class="card"><h2>Publication record</h2>
+    ? `<div class="card">${panelHead("<h2>Publication record</h2>")}
         <table class="kv-table"><tbody>
           ${row("Trusted List", listChip(record.publication.listKey))}
           ${row("Sequence", `<a href="/lists/${escape(record.publication.listKey)}/versions/${record.publication.sequenceNumber}">${record.publication.sequenceNumber}</a>`)}
@@ -155,7 +161,7 @@ export function tslApplicationDetailHtml(
     : "";
 
   const supersessionCard = record.supersession
-    ? `<div class="card"><h2>${escape(profile.lifecycleActionLabel)} record</h2>
+    ? `<div class="card">${panelHead(`<h2>${escape(profile.lifecycleActionLabel)} record</h2>`)}
         <table class="kv-table"><tbody>
           ${row("Sequence", `<a href="/lists/${escape(record.supersession.listKey)}/versions/${record.supersession.sequenceNumber}">${record.supersession.sequenceNumber}</a>`)}
           ${row("Published", escape(record.supersession.publishedAt))}
@@ -165,14 +171,15 @@ export function tslApplicationDetailHtml(
         </tbody></table></div>`
     : "";
 
-  return `
-<h1>${escape(record.tspName)}</h1>
-<p>${familyChip(record.family)} ${listChip(record.listKey)} ${tslStateBadge(record.state)} ${xmlStandardChips()}</p>
+  return `${pageHero({
+    title: escape(record.tspName),
+    meta: `${familyChip(record.family)} ${listChip(record.listKey)} ${tslStateBadge(record.state)} ${xmlStandardChips()}`,
+  })}${pageSection(`
 ${notice}
 ${failure}
 
 <div class="card">
-  <h2>Application</h2>
+  ${panelHead("<h2>Application</h2>")}
   <table class="kv-table"><tbody>
     ${row("Application id", `<code>${escape(record.id)}</code>`)}
     ${row("Submitted", escape(record.submittedAt))}
@@ -188,7 +195,7 @@ ${failure}
 </div>
 
 <div class="card">
-  <h2>Service</h2>
+  ${panelHead("<h2>Service</h2>")}
   <table class="kv-table"><tbody>
     ${row("Service name", escape(record.serviceName))}
     ${row("Service type", `<code>${escape(profile.serviceTypeIdentifier)}</code>`)}
@@ -200,7 +207,7 @@ ${failure}
 </div>
 
 <div class="card">
-  <h2>Review evidence</h2>
+  ${panelHead("<h2>Review evidence</h2>")}
   <p class="field-help">Kept for review only. This is never published in the Trusted List.</p>
   <pre>${escape(record.evidence)}</pre>
   ${record.adminNote ? `<p><strong>Administrator note:</strong> ${escape(record.adminNote)}</p>` : ""}
@@ -211,9 +218,10 @@ ${publicationCard}
 ${supersessionCard}
 
 <div class="card">
-  <h2>Actions</h2>
+  ${panelHead("<h2>Actions</h2>")}
   <div class="form-actions">${actions.join("")}</div>
-</div>`;
+</div>
+`)}`;
 }
 
 /** The Downloads row and metadata of an XML version page. */
@@ -230,7 +238,7 @@ export function trustedListVersionHtml(
   const base = `/api/v1/lists/${encodeURIComponent(listKey)}/versions/${sequenceNumber}`;
   const tsl = manifest.trustedList;
   const inspectorCard = inspector
-    ? `<div class="card"><h2>Trust Inspector</h2>
+    ? `<div class="card">${panelHead("<h2>Trust Inspector</h2>")}
         <p><span class="badge ${inspector.status === "pass" ? "badge-assurance" : inspector.status === "fail" ? "badge-danger" : "badge-neutral"}">${escape(inspector.status === "pass" ? "Pass" : inspector.status === "fail" ? "Fail" : "Unavailable")}</span></p>
         <table class="kv-table"><tbody>
           ${row("Standard assessed", escape(inspector.standard ?? "not stated"))}
@@ -245,7 +253,7 @@ export function trustedListVersionHtml(
         ${inspector.locallyDecidableFailures && inspector.locallyDecidableFailures.length > 0 ? `<ul>${inspector.locallyDecidableFailures.map((f) => `<li>${escape(f)}</li>`).join("")}</ul>` : ""}
         ${inspector.status === "unavailable" && inspector.error ? `<p class="field-help">${escape(inspector.error)}</p>` : ""}
         </div>`
-    : `<div class="card"><h2>Trust Inspector</h2>
+    : `<div class="card">${panelHead("<h2>Trust Inspector</h2>")}
         <p><span class="badge badge-neutral">Unavailable</span></p>
         <p>No evaluation is stored for this version. That is not a conformance claim.</p></div>`;
 
@@ -276,15 +284,16 @@ export function trustedListVersionHtml(
 </table>`
       : `<p class="field-help">No trusted service providers are recorded in this version.</p>`;
 
-  return `
-<h1>${escape(listKey)} - Version ${sequenceNumber}${manifest.fixture?.fixtureMode === "intentionally-broken" ? ` ${brokenBadge()}` : ""}</h1>
-${subtitleHtml}
+  return `${pageHero({
+    title: `${escape(listKey)} - Version ${sequenceNumber}${manifest.fixture?.fixtureMode === "intentionally-broken" ? ` ${brokenBadge()}` : ""}`,
+    meta: subtitleHtml,
+  })}${pageSection(`
 ${latestNote}
 ${fixturePanelHtml(fixtureMetadataJson)}
 <div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
 
 <div class="card">
-  <h2>List Information</h2>
+  ${panelHead("<h2>List Information</h2>")}
   <table class="kv-table"><tbody>
     ${row("Trusted List", listChip(listKey))}
     ${row("TSL sequence number", String(tsl.tslSequenceNumber))}
@@ -301,7 +310,7 @@ ${fixturePanelHtml(fixtureMetadataJson)}
 </div>
 
 <div class="card">
-  <h2>Signature &amp; Validation</h2>
+  ${panelHead("<h2>Signature &amp; Validation</h2>")}
   <table class="kv-table"><tbody>
     ${row("Signature valid", manifest.signatureValid ? "&#x2705; Yes" : "&#x274C; No")}
     ${row("ETSI schema valid", manifest.schemaValid ? "&#x2705; Yes" : "&#x274C; No")}
@@ -314,7 +323,7 @@ ${fixturePanelHtml(fixtureMetadataJson)}
 </div>
 
 <div class="card">
-  <h2>Signing Certificate</h2>
+  ${panelHead("<h2>Signing Certificate</h2>")}
   <table class="kv-table"><tbody>
     ${row("Subject", escape(manifest.certificateSubject))}
     ${row("Issuer", escape(manifest.certificateIssuer))}
@@ -328,13 +337,13 @@ ${fixturePanelHtml(fixtureMetadataJson)}
 ${inspectorCard}
 
 <div class="card">
-  <h2>Entities &amp; Services</h2>
+  ${panelHead("<h2>Entities &amp; Services</h2>")}
   ${providerTable}
   <p class="field-help">${tsl.providerCount} trusted service provider(s), ${tsl.serviceCount} service(s). Allowed profiles: ${manifest.serviceProfiles.allowedServiceProfiles.length > 0 ? manifest.serviceProfiles.allowedServiceProfiles.map((profile) => `<code>${escape(profile)}</code>`).join(", ") : "not recorded"}</p>
 </div>
 
 <div class="card">
-  <h2>Downloads</h2>
+  ${panelHead("<h2>Downloads</h2>")}
   <p class="version-downloads">
     <a class="btn btn-primary btn-md" href="${base}/trusted-list.xml">XML</a>
     <a class="btn btn-primary btn-md" href="${base}/trusted-list.sha2">SHA-256 digest</a>
@@ -349,10 +358,11 @@ ${inspectorCard}
 </div>
 
 <div class="card">
-  <h2>Artifact Hashes</h2>
+  ${panelHead("<h2>Artifact Hashes</h2>")}
   <table class="kv-table"><tbody>
     ${row("XML SHA-256", `<code>${escape(manifest.trustedListXmlSha256)}</code>`)}
     ${row(".sha2 published", manifest.trustedListSha2Published === undefined || manifest.trustedListSha2Published === manifest.trustedListXmlSha256 ? `<code>${escape(manifest.trustedListXmlSha256)}</code> — matches the XML` : `<code>${escape(manifest.trustedListSha2Published)}</code> — <strong>deliberately not the digest of this XML</strong>`)}
   </tbody></table>
-</div>`;
+</div>
+`)}`;
 }

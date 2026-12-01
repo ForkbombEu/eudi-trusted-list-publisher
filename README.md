@@ -487,6 +487,7 @@ src/core/         the engines: authoring, compiling, signing, publication
 src/core/defects/ the canonical defect catalogue and fixture evidence
 src/core/tsl612/  everything specific to TS 119 612 XML
 src/web/          HTTP server, views, assets, OpenAPI
+brand/            Credimi brand stylesheet, fonts and logos (runtime copies in src/web/assets/)
 src/xmlsec/       standalone XAdES-B-B signer and verifier
 schemas/etsi/     pinned ETSI schemas
 scripts/          generators and explicit live verification runs
@@ -660,7 +661,11 @@ carrying a `reason` and a `prompt`, formatting and linting before every commit,
 no pushing, no secrets, no artifacts in the repository root, and a rolling
 handoff under `./handoffs/` for every task. `CONTRIBUTING.md` and `AGENTS.md`
 point at it. `DESIGN.md`, `STANDARDS.md` and `SPECS.md` carry the design
-decisions, the standards provenance and the detailed specifications.
+decisions, the standards provenance and the detailed specifications. The web
+GUI follows the Credimi Extras brand of
+[credimi-extra-template](https://github.com/forkbombeu/credimi-extra-template):
+`brand/` holds the stylesheet, the self-hosted Inter and Source Code Pro fonts
+and the logos, and `DESIGN.md` §20 records how this application applies them.
 
 ## Disclaimer
 

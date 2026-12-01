@@ -6,6 +6,7 @@ import type { SigningConfigEntryDisplay } from "../../core/authoring/signing-con
 import type { PublisherSettings } from "../../core/authoring/settings-store.js";
 import { LIST_FAMILIES } from "../../core/authoring/list-family-catalogue.js";
 import { familyChip, listChip } from "./colors.js";
+import { pageHero, pageSection, panelHead } from "./layout.js";
 
 function escape(s: string): string {
   return s
@@ -17,25 +18,24 @@ function escape(s: string): string {
 }
 
 export function adminIndexHtml(): string {
-  return `
-<h1>Administration</h1>
+  return `${pageHero({ title: "Administration" })}${pageSection(`
 <div class="card">
-  <h2>ETSI TS 119 602 — JSON / Compact JAdES</h2>
-  <p><a href="/admin/lists/create" class="btn">Create Trusted List</a></p>
-  <p><a href="/admin/applications" class="btn">Manage Applications</a></p>
+  ${panelHead("<h2>ETSI TS 119 602 — JSON / Compact JAdES</h2>")}
+  <p><a href="/admin/lists/create" class="btn btn-outline">Create Trusted List</a></p>
+  <p><a href="/admin/applications" class="btn btn-outline">Manage Applications</a></p>
 </div>
 <div class="card">
-  <h2>ETSI TS 119 612 — XML / XAdES-B-B</h2>
-  <p><a href="/admin/trusted-lists/create" class="btn">Create XML Trusted List</a></p>
-  <p><a href="/admin/xml-applications" class="btn">Manage EAA and QEAA Applications</a></p>
+  ${panelHead("<h2>ETSI TS 119 612 — XML / XAdES-B-B</h2>")}
+  <p><a href="/admin/trusted-lists/create" class="btn btn-outline">Create XML Trusted List</a></p>
+  <p><a href="/admin/xml-applications" class="btn btn-outline">Manage EAA and QEAA Applications</a></p>
 </div>
 <div class="card">
-  <h2>Configuration</h2>
-  <p><a href="/admin/lists" class="btn">Manage Lists</a></p>
-  <p><a href="/admin/signing" class="btn">Signing Configuration</a></p>
-  <p><a href="/admin/settings" class="btn">Settings</a></p>
+  ${panelHead("<h2>Configuration</h2>")}
+  <p><a href="/admin/lists" class="btn btn-outline">Manage Lists</a></p>
+  <p><a href="/admin/signing" class="btn btn-outline">Signing Configuration</a></p>
+  <p><a href="/admin/settings" class="btn btn-outline">Settings</a></p>
 </div>
-`;
+`)}`;
 }
 
 export interface ManagedListRow {
@@ -45,13 +45,17 @@ export interface ManagedListRow {
   readonly schemeName: string;
 }
 
-export function adminManageListsHtml(rows: readonly ManagedListRow[]): string {
+export function adminManageListsHtml(
+  rows: readonly ManagedListRow[],
+  error?: string,
+): string {
+  const failure = error ? `<div class="error-msg">${escape(error)}</div>` : "";
   if (rows.length === 0) {
-    return `
-<h1>Manage Lists</h1>
+    return `${pageHero({ title: "Manage Lists" })}${pageSection(`
+${failure}
 <div class="card"><p>No Trusted Lists are configured.</p></div>
-<p><a href="/admin" class="btn">Back to Administration</a></p>
-`;
+<p><a href="/admin" class="btn btn-outline">Back to Administration</a></p>
+`)}`;
   }
 
   const entries = rows
@@ -64,7 +68,7 @@ export function adminManageListsHtml(rows: readonly ManagedListRow[]): string {
     <td>${row.families.map((family) => familyChip(family)).join("")}</td>
     <td>${escape(row.standard)}</td>
     <td>${escape(row.schemeName)}</td>
-    <td><button type="button" class="btn btn-danger btn-sm" onclick="document.getElementById('${dialogId}').showModal()">Delete</button></td>
+    <td><button type="button" class="btn btn-destructive btn-sm" onclick="document.getElementById('${dialogId}').showModal()">Delete</button></td>
   </tr>
   <dialog id="${dialogId}" class="delete-list-dialog" aria-labelledby="${dialogId}-title">
     <div class="delete-list-dialog__content">
@@ -72,22 +76,25 @@ export function adminManageListsHtml(rows: readonly ManagedListRow[]): string {
       <p>This permanently removes <code>${key}</code>, its published versions, applications, configuration and generated signing material. This cannot be undone.</p>
       <div class="delete-list-dialog__actions">
         <form method="dialog"><button type="submit" class="btn btn-outline">Cancel</button></form>
-        <form method="post" action="/admin/lists/${key}/delete"><button type="submit" class="btn btn-danger">Delete list permanently</button></form>
+        <form method="post" action="/admin/lists/${key}/delete"><button type="submit" class="btn btn-destructive">Delete list permanently</button></form>
       </div>
     </div>
   </dialog>`;
     })
     .join("");
 
-  return `
-<h1>Manage Lists</h1>
-<p class="lead">Deleting a list permanently removes all data connected to it.</p>
+  return `${pageHero({
+    title: "Manage Lists",
+    description:
+      "<p>Deleting a list permanently removes all data connected to it.</p>",
+  })}${pageSection(`
+${failure}
 <table class="catalogue-table">
 <thead><tr><th>Trusted List</th><th>Family</th><th>Standard</th><th>Name</th><th></th></tr></thead>
 <tbody>${entries}</tbody>
 </table>
-<p><a href="/admin" class="btn">Back to Administration</a></p>
-`;
+<p><a href="/admin" class="btn btn-outline">Back to Administration</a></p>
+`)}`;
 }
 
 export function adminApplicationsHtml(
@@ -105,11 +112,11 @@ export function adminApplicationsHtml(
 
   let filterHtml = "";
   for (const s of states) {
-    filterHtml += ` <a href="/admin/applications?state=${s}" class="${stateFilter === s ? "btn btn-primary" : "btn"} btn-sm">${s}</a>`;
+    filterHtml += ` <a href="/admin/applications?state=${s}" class="${stateFilter === s ? "btn btn-primary" : "btn btn-outline"} btn-sm">${s}</a>`;
   }
 
   if (stateFilter) {
-    filterHtml += ` <a href="/admin/applications" class="btn btn-sm">clear filter</a>`;
+    filterHtml += ` <a href="/admin/applications" class="btn btn-outline btn-sm">clear filter</a>`;
   }
 
   const filtered = stateFilter
@@ -117,12 +124,11 @@ export function adminApplicationsHtml(
     : apps;
 
   if (filtered.length === 0) {
-    return `
-<h1>Applications</h1>
+    return `${pageHero({ title: "Applications" })}${pageSection(`
 <p>Filter:${filterHtml}</p>
 <div class="card"><p>No applications found.</p></div>
-<a href="/admin" class="btn">Back to Admin</a>
-`;
+<a href="/admin" class="btn btn-outline">Back to Admin</a>
+`)}`;
   }
 
   let rows = "";
@@ -134,19 +140,18 @@ export function adminApplicationsHtml(
     <td>${listChip(a.targetListKey)}</td>
     <td><span class="badge ${stateBadge(a.state)}">${escape(a.state)}</span></td>
     <td>${escape(a.submittedAt)}</td>
-    <td><a href="/admin/applications/${escape(a.id)}" class="btn btn-sm">View</a></td>
+    <td><a href="/admin/applications/${escape(a.id)}" class="btn btn-outline btn-sm">View</a></td>
   </tr>`;
   }
 
-  return `
-<h1>Applications</h1>
+  return `${pageHero({ title: "Applications" })}${pageSection(`
 <p>Filter:${filterHtml}</p>
 <table class="catalogue-table">
 <thead><tr><th>ID</th><th>Trusted List Family</th><th>Trusted List</th><th>State</th><th>Submitted</th><th></th></tr></thead>
 <tbody>${rows}</tbody>
 </table>
-<p><a href="/admin" class="btn">Back to Admin</a></p>
-`;
+<p><a href="/admin" class="btn btn-outline">Back to Admin</a></p>
+`)}`;
 }
 
 export interface DetailParams {
@@ -214,7 +219,7 @@ export function adminApplicationDetailHtml(
     .map(
       (svc, i) => `
   <div class="card">
-    <h3>Service ${i + 1}</h3>
+    ${panelHead(`<h3>Service ${i + 1}</h3>`)}
     <table class="kv-table">
       <tr><th>Type</th><td>${escape(svc.serviceType)}</td></tr>
       <tr><th>Name</th><td>${escape(svc.serviceName)}</td></tr>
@@ -245,7 +250,7 @@ export function adminApplicationDetailHtml(
   if (etsiStatus) {
     etsiSection = `
 <div class="card">
-  <h2>ETSI Schema Validation</h2>
+  ${panelHead("<h2>ETSI Schema Validation</h2>")}
   <p>Status: <span class="badge ${etsiStatus.valid ? "ok" : "error"}">${etsiStatus.valid ? "Valid" : "Invalid"}</span></p>
   ${etsiStatus.findings.length > 0 ? `<pre class="cert-preview">${escape(JSON.stringify(etsiStatus.findings, null, 2))}</pre>` : ""}
 </div>`;
@@ -255,17 +260,18 @@ export function adminApplicationDetailHtml(
   if (compilerInputJson) {
     compilerSection = `
 <div class="card">
-  <h2>Compiler Input (Normalized AuthoringInput)</h2>
+  ${panelHead("<h2>Compiler Input (Normalized AuthoringInput)</h2>")}
   <pre class="cert-preview">${escape(compilerInputJson)}</pre>
 </div>`;
   }
 
-  return `
-<h1>Application: <code>${escape(app.id)}</code></h1>
+  return `${pageHero({
+    title: `Application: <code>${escape(app.id)}</code>`,
+  })}${pageSection(`
 ${messages}
 
 <div class="card">
-  <h2>Status</h2>
+  ${panelHead("<h2>Status</h2>")}
   <table class="kv-table">
     <tr><th>ID</th><td><code>${escape(app.id)}</code></td></tr>
     <tr><th>Trusted List Family</th><td>${familyChip(app.family, familyLabelFor(app))}</td></tr>
@@ -284,7 +290,7 @@ ${messages}
 ${pubInfo}
 
 <div class="card">
-  <h2>Entity Information</h2>
+  ${panelHead("<h2>Entity Information</h2>")}
   <table class="kv-table">
     <tr><th>Name</th><td>${escape(data.entityName)}</td></tr>
     ${data.entityTradeName ? `<tr><th>Trade Name</th><td>${escape(data.entityTradeName)}</td></tr>` : ""}
@@ -319,7 +325,7 @@ ${pubInfo}
 </div>
 
 <div class="card">
-  <h2>Services (${data.services.length})</h2>
+  ${panelHead(`<h2>Services (${data.services.length})</h2>`)}
   ${servicesHtml}
 </div>
 
@@ -330,7 +336,7 @@ ${
   previewMeta
     ? `
 <div class="card">
-  <h2>Preview &mdash; Cumulative Publication</h2>
+  ${panelHead("<h2>Preview &mdash; Cumulative Publication</h2>")}
   <table class="kv-table">
     <tr><th>Existing Entities</th><td>${previewMeta.existingEntityCount}</td></tr>
     <tr><th>Resulting Entities</th><td>${previewMeta.resultingEntityCount}</td></tr>
@@ -342,7 +348,7 @@ ${
 }
 
 <div class="card">
-  <h2>Required Documents</h2>
+  ${panelHead("<h2>Required Documents</h2>")}
   <ul>
     <li><code>{ONBOARDING_AUTHORIZATION}.md</code></li>
     <li><code>{SERVICE_PROVIDER_AGREEMENT}.md</code></li>
@@ -350,7 +356,7 @@ ${
 </div>
 
 <div class="card">
-  <h2>Actions</h2>
+  ${panelHead("<h2>Actions</h2>")}
   ${
     pubEaaData
       ? `<p class="field-help">Approving this application publishes every service
@@ -385,8 +391,8 @@ ${
   ${actions}
 </div>
 
-<p><a href="/admin/applications" class="btn">Back to Applications</a></p>
-`;
+<p><a href="/admin/applications" class="btn btn-outline">Back to Applications</a></p>
+`)}`;
 }
 
 function actionsHtml(app: TrustedEntityApplication): string {
@@ -395,29 +401,29 @@ function actionsHtml(app: TrustedEntityApplication): string {
   switch (app.state) {
     case "submitted":
       return `
-<form method="post" action="/admin/applications/${id}/approve" style="display:inline;">
+<form method="post" action="/admin/applications/${id}/approve">
   <button type="submit" class="btn btn-primary">Approve</button>
 </form>
-<form method="post" action="/admin/applications/${id}/reject" style="display:inline;">
-  <input type="text" name="note" placeholder="Rejection reason" required minlength="1" maxlength="500" style="width:300px;">
-  <button type="submit" class="btn btn-danger">Reject</button>
+<form class="form-row" method="post" action="/admin/applications/${id}/reject">
+  <span class="form-field form-field-grow"><input type="text" name="note" placeholder="Rejection reason" aria-label="Rejection reason" required minlength="1" maxlength="500"></span>
+  <button type="submit" class="btn btn-destructive">Reject</button>
 </form>
-<form method="post" action="/admin/applications/${id}/delete" style="display:inline;" onsubmit="return confirm('Delete this application? This cannot be undone.');">
-  <button type="submit" class="btn btn-danger">Delete</button>
+<form method="post" action="/admin/applications/${id}/delete" onsubmit="return confirm('Delete this application? This cannot be undone.');">
+  <button type="submit" class="btn btn-destructive">Delete</button>
 </form>`;
     case "approved":
       return `
-<form method="post" action="/admin/applications/${id}/publish" style="display:inline;">
+<form method="post" action="/admin/applications/${id}/publish">
   <button type="submit" class="btn btn-primary">Publish</button>
 </form>
-<form method="post" action="/admin/applications/${id}/reject" style="display:inline;">
-  <input type="text" name="note" placeholder="Rejection reason" required minlength="1" maxlength="500" style="width:300px;">
-  <button type="submit" class="btn btn-danger">Reject</button>
+<form class="form-row" method="post" action="/admin/applications/${id}/reject">
+  <span class="form-field form-field-grow"><input type="text" name="note" placeholder="Rejection reason" aria-label="Rejection reason" required minlength="1" maxlength="500"></span>
+  <button type="submit" class="btn btn-destructive">Reject</button>
 </form>`;
     case "rejected":
       return `
-<form method="post" action="/admin/applications/${id}/delete" style="display:inline;" onsubmit="return confirm('Delete this application? This cannot be undone.');">
-  <button type="submit" class="btn btn-danger">Delete</button>
+<form method="post" action="/admin/applications/${id}/delete" onsubmit="return confirm('Delete this application? This cannot be undone.');">
+  <button type="submit" class="btn btn-destructive">Delete</button>
 </form>`;
     case "published":
       /*
@@ -426,15 +432,15 @@ function actionsHtml(app: TrustedEntityApplication): string {
       */
       return app.family === "pub-eaa-providers"
         ? `<p>&#x2705; This application has been published and cannot be modified or deleted.</p>
-<form method="post" action="/admin/applications/${id}/withdraw" style="display:inline;"
+<form method="post" action="/admin/applications/${id}/withdraw"
   onsubmit="return confirm('Withdraw this Pub-EAA notification? A new immutable list version will be published with every service withdrawn.');">
-  <button type="submit" class="btn btn-danger">Withdraw notification</button>
+  <button type="submit" class="btn btn-destructive">Withdraw notification</button>
 </form>`
         : app.family === "registrars"
           ? `<p>&#x2705; This Registrar has been published and cannot be modified or deleted.</p>
-<form method="post" action="/admin/applications/${id}/remove" style="display:inline;"
+<form method="post" action="/admin/applications/${id}/remove"
   onsubmit="return confirm('Remove this Registrar and all of its Registers from the current list? A new immutable version will be published.');">
-  <button type="submit" class="btn btn-danger">Remove Registrar</button>
+  <button type="submit" class="btn btn-destructive">Remove Registrar</button>
 </form>`
           : `<p>&#x2705; This application has been published and cannot be modified or deleted.</p>`;
     case "withdrawn":
@@ -458,7 +464,7 @@ function publicationRecordCard(
   const p = record;
   return `
 <div class="card">
-  <h2>${title}</h2>
+  ${panelHead(`<h2>${title}</h2>`)}
   <table class="kv-table">
     <tr><th>Trusted List</th><td>${listChip(p.listKey)}</td></tr>
     <tr><th>Sequence Number</th><td>${p.sequenceNumber}</td></tr>
@@ -498,13 +504,12 @@ function stateBadge(state: string): string {
 }
 
 export function adminNoAccessHtml(): string {
-  return `
-<h1>Access Denied</h1>
+  return `${pageHero({ title: "Access Denied" })}${pageSection(`
 <div class="card">
   <p>Administrator access is required to view this page.</p>
   <p>Use <code>/admin?token=YOUR_TOKEN</code> to sign in, or set a token in the configuration.</p>
 </div>
-`;
+`)}`;
 }
 
 /**
@@ -514,13 +519,13 @@ export function adminNoAccessHtml(): string {
  */
 export function adminLoginHtml(next?: string, error?: string): string {
   const target = next && next.startsWith("/admin") ? next : "/admin";
-  return `
-<h1>Administration</h1>
-<p class="lead">Sign in with the administrator credentials configured for this
-instance to review and publish onboarding applications.</p>
-
+  return `${pageHero({
+    title: "Administration",
+    description: `<p>Sign in with the administrator credentials configured for this
+instance to review and publish onboarding applications.</p>`,
+  })}${pageSection(`
 <div class="card admin-login-card">
-  <h2>Sign in</h2>
+  ${panelHead("<h2>Sign in</h2>")}
   ${error ? `<div class="notice notice-error">${escape(error)}</div>` : ""}
   <form method="post" action="/admin/login" class="onboarding-form admin-login-form">
     <input type="hidden" name="next" value="${escape(target)}">
@@ -542,21 +547,20 @@ instance to review and publish onboarding applications.</p>
     </div>
   </form>
 </div>
-`;
+`)}`;
 }
 
 export function adminSigningConfigHtml(
   entries: SigningConfigEntryDisplay[],
 ): string {
   if (entries.length === 0) {
-    return `
-<h1>Signing Configuration</h1>
+    return `${pageHero({ title: "Signing Configuration" })}${pageSection(`
 <div class="card">
   <p>No signing configuration found.</p>
   <p>Create a <code>signing-config.json</code> file with list entries referencing your signing keys.</p>
 </div>
-<p><a href="/admin" class="btn">Back to Admin</a></p>
-`;
+<p><a href="/admin" class="btn btn-outline">Back to Admin</a></p>
+`)}`;
   }
 
   let rows = "";
@@ -571,15 +575,16 @@ export function adminSigningConfigHtml(
   </tr>`;
   }
 
-  return `
-<h1>Signing Configuration</h1>
-<p class="lead">Private key contents are never displayed.</p>
+  return `${pageHero({
+    title: "Signing Configuration",
+    description: "<p>Private key contents are never displayed.</p>",
+  })}${pageSection(`
 <table class="catalogue-table">
 <thead><tr><th>Trusted List</th><th>Trusted List Family</th><th>Status</th><th>Cert Subject</th><th>Cert Fingerprint</th></tr></thead>
 <tbody>${rows}</tbody>
 </table>
-<p><a href="/admin" class="btn">Back to Admin</a></p>
-`;
+<p><a href="/admin" class="btn btn-outline">Back to Admin</a></p>
+`)}`;
 }
 
 export interface SettingsListRow {
@@ -629,10 +634,12 @@ export function adminSettingsHtml(
 
     return `
 <div class="card settings-family">
-  <div class="settings-family-head">
-    <h2>${familyChip(family.key, family.label)}</h2>
-    ${family.enabled ? '<span class="badge badge-assurance">Available</span>' : `<span class="badge badge-neutral">${escape(family.notImplementedNote)}</span>`}
-  </div>
+  ${panelHead(
+    `<h2>${familyChip(family.key, family.label)}</h2>`,
+    family.enabled
+      ? '<span class="badge badge-assurance">Available</span>'
+      : `<span class="badge badge-neutral">${escape(family.notImplementedNote)}</span>`,
+  )}
   <div class="settings-row">
     <input type="checkbox" id="family-${escape(family.key)}" name="family[${escape(family.key)}]" value="on"${familyChecked}${familyDisabled}>
     <div>
@@ -645,13 +652,13 @@ export function adminSettingsHtml(
 </div>`;
   }).join("");
 
-  return `
-<h1>Settings</h1>
-<p class="lead">Auto-approval settings for onboarding applications. When a
+  return `${pageHero({
+    title: "Settings",
+    description: `<p>Auto-approval settings for onboarding applications. When a
 Trusted List Family or a single Trusted List is set to auto-approve, every
 application targeting it is approved and published immediately on submission,
-bypassing the Approve and Publish actions on the application detail page.</p>
-
+bypassing the Approve and Publish actions on the application detail page.</p>`,
+  })}${pageSection(`
 ${saved ? '<div class="success-msg">Settings saved.</div>' : ""}
 
 <form method="post" action="/admin/settings" class="onboarding-form">
@@ -661,5 +668,5 @@ ${sections}
     <a href="/admin" class="btn btn-outline btn-md">Back to Admin</a>
   </div>
 </form>
-`;
+`)}`;
 }

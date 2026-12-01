@@ -4,6 +4,7 @@ import {
   CERTIFICATE_FIELD_LABEL,
   CERTIFICATE_GUIDE_PATH,
 } from "./certificate-guide.js";
+import { pageHero, pageSection, panelHead } from "./layout.js";
 
 export function onboardingCatalogueHtml(): string {
   let cards = "";
@@ -27,18 +28,22 @@ export function onboardingCatalogueHtml(): string {
     </div>`;
   }
 
-  return `
-<h1>Trusted List onboarding</h1>
-<p class="lead lead-wide">Apply to be listed as a trusted entity in a TS 119 602
+  const hero = pageHero({
+    title: "Trusted List onboarding",
+    description: `<p>Apply to be listed as a trusted entity in a TS 119 602
 List of Trusted Entities. Describe your entity and its services, and the scheme
 operator reviews the application. Once approved, it is compiled into the target
 Trusted List, signed as Compact JAdES and published as a new immutable
-version.</p>
+version.</p>`,
+  });
 
-<div class="section-header"><h2>Trusted List Families</h2></div>
+  return `
+${hero}
+${pageSection(`
+<header class="section-intro"><div class="section-intro-heading"><h2 class="section-intro-title">Trusted List Families</h2></div></header>
 <div class="onboarding-grid">${cards}
 </div>
-`;
+`)}`;
 }
 
 export interface ListOption {
@@ -576,16 +581,14 @@ function providerFormHtml(
   }
 
   return `
-<h1>${escape(profile.title)}</h1>
-
+${pageHero({ title: escape(profile.title) })}
+${pageSection(`
 <form method="post" action="${escape(profile.action)}" class="onboarding-form">
-  <div class="card">
-    <h2>List Selection</h2>
+  <div class="card">${panelHead("<h2>List Selection</h2>")}
     ${listSelect}
   </div>
 
-  <div class="card">
-    <h2>Entity Information</h2>
+  <div class="card">${panelHead("<h2>Entity Information</h2>")}
     <p class="field-help">${escape(profile.entityHelp)}</p>
 ${profile.extraEntityFields}
     <div class="form-group">
@@ -663,21 +666,19 @@ ${profile.extraUriFields}
     </div>
   </div>
 
-  <div class="card">
-    <h2>Services</h2>
+  <div class="card">${panelHead("<h2>Services</h2>")}
     <p class="field-help">At least one service must be registered.</p>
 
     <div id="services-container">
       ${renderAllServices(profile, v, errors)}
     </div>
-    <button type="button" class="btn btn-outline btn-sm" id="add-service-btn" style="margin-top:1rem;">+ Add Service</button>
+    <button type="button" class="btn btn-outline btn-sm" id="add-service-btn">+ Add Service</button>
     <p class="field-help">${escape(
       profile.certificateExplanation ?? CERTIFICATE_EXPLANATION,
     )}</p>
   </div>
 
-  <div class="card">
-    <h2>Required Documents</h2>
+  <div class="card">${panelHead("<h2>Required Documents</h2>")}
     <p class="field-help">The following documents are required for a real application.
     For this testing tool, document upload is not implemented.</p>
     <ul>
@@ -688,8 +689,7 @@ ${profile.extraUriFields}
 
   ${
     profile.mandateNote
-      ? `<div class="card">
-    <h2>${escape(profile.mandateTitle)}</h2>
+      ? `<div class="card">${panelHead(`<h2>${escape(profile.mandateTitle)}</h2>`)}
     <p class="field-help">${escape(profile.mandateNote)}</p>
   </div>`
       : ""
@@ -745,7 +745,7 @@ ${profile.extraUriFields}
   renumber();
 })();
 </script>
-`;
+`)}`;
 }
 
 function renderAllServices(

@@ -193,7 +193,7 @@ describe("Trusted List colour coding", () => {
   it("names a Catalogue list as plain text in its family's colour", () => {
     const html = listPlainName("eu_credimi", "wallet-providers");
     expect(html).toBe(
-      '<code class="list-name list-name--wallet">eu_credimi</code>',
+      '<span class="list-name list-name--wallet">eu_credimi</span>',
     );
     expect(html).not.toContain("chip");
   });
@@ -261,7 +261,9 @@ describe("Trusted List colour coding", () => {
     expect(rule).toMatch(/background:\s*none;/);
     expect(rule).toMatch(/border:\s*0;/);
     expect(rule).toMatch(/padding:\s*0;/);
-    expect(rule).toContain("monospace");
+    /* A list key is an identifier, not code: Inter with the data features. */
+    expect(rule).toContain("font-feature-settings: var(--font-data-features);");
+    expect(rule).not.toContain("monospace");
   });
 
   it("keeps a minimal gap between grouped chips", () => {
@@ -285,7 +287,7 @@ describe("Publisher page shell", () => {
       /\.page-shell-main\s*{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;/s,
     );
     expect(css).toMatch(
-      /\.page-shell-main\s*>\s*\.page-content\s*{[^}]*flex:\s*1;/s,
+      /\.page-shell-main\s*>\s*\.page-main\s*{[^}]*flex:\s*1;/s,
     );
   });
 });
@@ -496,7 +498,7 @@ describe("Auto-approval of onboarding applications", () => {
         .map((match) => match[0])
         .find((candidate) => candidate.includes("/lists/eu_test_authority"));
       expect(row).toContain(
-        '<code class="list-name list-name--wallet">eu_test_authority</code>',
+        '<span class="list-name list-name--wallet">eu_test_authority</span>',
       );
       expect(row).not.toContain("chip-list--");
       expect(row).toContain("chip chip-family chip-family--wallet");

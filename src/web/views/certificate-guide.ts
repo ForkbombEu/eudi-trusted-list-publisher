@@ -1,4 +1,5 @@
 import { CERTIFICATE_INPUT_MESSAGES } from "../../core/authoring/certificate-input.js";
+import { pageHero, pageSection, panelHead } from "./layout.js";
 
 /** Title of the page and of the footer Resources entry that links to it. */
 export const CERTIFICATE_GUIDE_TITLE = "Certificate creation";
@@ -126,20 +127,20 @@ function rejectionRows(): string {
 }
 
 export function certificateGuideHtml(): string {
-  return `
-<h1>${escape(CERTIFICATE_GUIDE_TITLE)}</h1>
-<p class="lead">Every service you register in a List of Trusted Entities is
+  return `${pageHero({
+    title: escape(CERTIFICATE_GUIDE_TITLE),
+    description: `<p>Every service you register in a List of Trusted Entities is
 identified by one X.509 certificate. This page explains which object the
 onboarding form expects, and how to create it with OpenSSL. The field is labelled
-<strong>${escape(CERTIFICATE_FIELD_LABEL)}</strong> on the provider forms.</p>
-
+<strong>${escape(CERTIFICATE_FIELD_LABEL)}</strong> on the provider forms.</p>`,
+  })}${pageSection(`
 <div class="notice notice-warning">
   The private key stays with the provider and is never uploaded. Upload
   <code>service-certificate.pem</code> only.
 </div>
 
 <div class="card">
-  <h2>What the certificate is for</h2>
+  ${panelHead("<h2>What the certificate is for</h2>")}
   <p><code>ServiceDigitalIdentity</code> is the component of a TS 119 602 List of
   Trusted Entities that says <em>which key material a relying party may trust for
   this service</em>. For a Wallet Solution Issuance or Revocation service, and for
@@ -160,7 +161,7 @@ onboarding form expects, and how to create it with OpenSSL. The field is labelle
 </div>
 
 <div class="card">
-  <h2>WRPAC and WRPRC Provider CA certificates</h2>
+  ${panelHead("<h2>WRPAC and WRPRC Provider CA certificates</h2>")}
   <p>A WRPAC or WRPRC service certificate identifies the CA key used to verify
   the signatures or seals on certificates issued by the provider. It must be
   currently valid and carry the RFC 5280 CA extensions:</p>
@@ -177,7 +178,7 @@ onboarding form expects, and how to create it with OpenSSL. The field is labelle
 </div>
 
 <div class="card">
-  <h2>Which object do you have?</h2>
+  ${panelHead("<h2>Which object do you have?</h2>")}
   <p>These names are often used as if they were interchangeable. They are not.</p>
   <table class="kv-table">
     <tbody>
@@ -220,7 +221,7 @@ onboarding form expects, and how to create it with OpenSSL. The field is labelle
 </div>
 
 <div class="card">
-  <h2>Complete self-signed test workflow</h2>
+  ${panelHead("<h2>Complete self-signed test workflow</h2>")}
   ${block(SELF_SIGNED_WORKFLOW)}
   <p><strong>Upload <code>service-certificate.pem</code>. Do not upload
   <code>service-private-key.pem</code> or
@@ -228,7 +229,7 @@ onboarding form expects, and how to create it with OpenSSL. The field is labelle
 </div>
 
 <div class="card">
-  <h2>Confirm that the certificate matches the private key</h2>
+  ${panelHead("<h2>Confirm that the certificate matches the private key</h2>")}
   <p>These two commands must produce the same SHA-256 value. If they differ, the
   certificate does not belong to that key and the service will not be able to use
   it.</p>
@@ -236,7 +237,7 @@ onboarding form expects, and how to create it with OpenSSL. The field is labelle
 </div>
 
 <div class="card">
-  <h2>CA-issued certificate workflow</h2>
+  ${panelHead("<h2>CA-issued certificate workflow</h2>")}
   <p>Reuse the private key from step 1 and create a certificate-signing request
   instead of a self-signed certificate:</p>
   ${block(CSR_WORKFLOW)}
@@ -251,7 +252,7 @@ onboarding form expects, and how to create it with OpenSSL. The field is labelle
 </div>
 
 <div class="card">
-  <h2>What the form rejects</h2>
+  ${panelHead("<h2>What the form rejects</h2>")}
   <p>A parseable X.509 PEM certificate that satisfies its provider profile is
   accepted. Anything else is reported against the certificate field:</p>
   <table class="kv-table">
@@ -266,7 +267,7 @@ ${rejectionRows()}
   certificate is rejected as a private key. Split it and upload the certificate
   alone.</p>
 </div>
-`;
+`)}`;
 }
 
 function escape(s: string): string {

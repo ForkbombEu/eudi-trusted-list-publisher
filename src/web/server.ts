@@ -35,6 +35,7 @@ import {
   CERTIFICATE_GUIDE_PATH,
   CERTIFICATE_GUIDE_TITLE,
 } from "./views/certificate-guide.js";
+import { pageHero, pageSection, panelHead } from "./views/layout.js";
 import {
   brokenBadge,
   brokenColumnHtml,
@@ -92,6 +93,7 @@ const MIME: Record<string, string> = {
   ".xml": TSL_MEDIA_TYPE,
   ".sha2": "text/plain; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",
+  ".ttf": "font/ttf",
 };
 
 const DEFAULT_MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -207,6 +209,12 @@ const CREDIMI_EXTRAS_BAR_BOTTOM = `
     <div class="credimi-extras-bar-inner">This app is part of <strong>Credimi Extras</strong>. Automate all your EUDI testing with <a class="credimi-extras-wordmark-link" href="https://credimi.io" target="_blank" rel="noopener"><img class="credimi-extras-wordmark" src="/assets/credimi_logo-transp_white.svg" alt="Credimi"></a></div>
   </div>`;
 
+/** The first footer sub-bar (DESIGN.md §8): only the company name is a link. */
+const FORKBOMB_ATTRIBUTION = `
+  <div class="footer-sub-bar">
+    Proudly developed by <a href="https://forkbomb.solutions/" target="_blank" rel="noopener">ForkBomb BV</a>
+  </div>`;
+
 const PRODUCT_NAME = "Credimi EUDI Trusted Lists";
 const REPOSITORY_URL =
   "https://github.com/ForkbombEu/eudi-trusted-list-publisher";
@@ -239,9 +247,9 @@ ${APPLY_CSS}
 <body>${CREDIMI_EXTRAS_BAR_TOP}
 <nav class="topbar">
   <div class="topbar-inner">
-    <a href="/" class="topbar-logo" aria-label="${escapeHtml(PRODUCT_NAME)} home">
-      <img src="/assets/credimi_logo.svg" alt="Credimi">
-      <span class="tlp-product-name">${escapeHtml(PRODUCT_NAME)}</span>
+    <a class="topbar-brand" href="/">
+      <img class="topbar-logo" src="/assets/credimi_logo.svg" alt="Credimi" width="32" height="32">
+      <span class="topbar-project-title">${escapeHtml(PRODUCT_NAME)}</span>
     </a>
     <ul class="topbar-nav">
       <li><a href="/">Catalogue</a></li>${extraNav}${NAV_SEP}
@@ -253,10 +261,8 @@ ${APPLY_CSS}
 </nav>
 <div class="page-shell">
   <div class="page-shell-main">
-    <main class="content page-content">
-      <div class="container">
+    <main class="page-main">
 ${body}
-      </div>
     </main>
 <footer class="footer">
   <div class="footer-inner">
@@ -264,7 +270,8 @@ ${body}
       <div class="footer-brand">
         <img class="tlp-footer-logo" src="/assets/credimi_logo_negative.svg" alt="Credimi">
         <p>${escapeHtml(PRODUCT_NAME)} &mdash; authoring, signing and publication of
-        TS 119 602 Lists of Trusted Entities. For testing and debugging purposes only.</p>
+        TS 119 602 Lists of Trusted Entities. For testing and debugging purposes only.
+        Signer trust status: not evaluated. This tool does not establish PKIX trust.</p>
       </div>
       <div class="footer-links">
         <div class="footer-col">
@@ -280,21 +287,18 @@ ${body}
         </div>${settingsCol}
       </div>
     </div>
-  </div>
-  <div class="footer-sub-bar">
-    Signer trust status: not evaluated. This tool does not establish PKIX trust.
-  </div>${CREDIMI_EXTRAS_BAR_BOTTOM}
+  </div>${FORKBOMB_ATTRIBUTION}${CREDIMI_EXTRAS_BAR_BOTTOM}
 </footer>
   </div>
 </div>
 <script>
 console.log(
   "%cCredimi %cEUDI Trusted Lists",
-  "color: #2563eb; font-weight: bold; font-size: 1.2em;",
-  "color: #1e293b;"
+  "color: #220E7E; font-weight: 700; font-size: 1.2em;",
+  "color: #2F294B;"
 );
-console.log("%ctesting and debugging tool", "color: #64748b;");
-console.log("%csigner trust: not evaluated", "color: #d97706;");
+console.log("%ctesting and debugging tool", "color: #606083;");
+console.log("%csigner trust: not evaluated", "color: #8A6500;");
 </script>
 </body>
 </html>`;
@@ -389,7 +393,8 @@ function send404(res: ServerResponse, message?: string): void {
     404,
     htmlPage(
       "404 Not Found",
-      `<h1>Not Found</h1><p>${escapeHtml(message ?? "The requested resource does not exist.")}</p>`,
+      `${pageHero({ title: "Not Found" })}
+${pageSection(`<p>${escapeHtml(message ?? "The requested resource does not exist.")}</p>`)}`,
     ),
     "text/html; charset=utf-8",
     "no-store",
@@ -414,7 +419,8 @@ function send500(res: ServerResponse, requestId: string): void {
     500,
     htmlPage(
       "500 Internal Error",
-      `<h1>Internal Error</h1><p>Request ID: <code>${escapeHtml(requestId)}</code></p>`,
+      `${pageHero({ title: "Internal Error" })}
+${pageSection(`<p>Request ID: <code>${escapeHtml(requestId)}</code></p>`)}`,
     ),
     "text/html; charset=utf-8",
     "no-store",
@@ -464,7 +470,8 @@ function requestPublicOrigin(req: IncomingMessage, url: URL): string {
   return `${protocol.replace(/:$/, "")}://${url.host}`;
 }
 
-function readFileBounded(filePath: string, maxBytes: number): string | null {
+/* Bytes, not text: binary assets such as the brand fonts must reach the client unchanged. */
+function readFileBounded(filePath: string, maxBytes: number): Buffer | null {
   if (!existsSync(filePath)) return null;
   try {
     if (lstatSync(filePath).isSymbolicLink()) return null;
@@ -473,7 +480,7 @@ function readFileBounded(filePath: string, maxBytes: number): string | null {
   }
   const st = statSync(filePath);
   if (st.size > maxBytes) return null;
-  return readFileSync(filePath, "utf-8");
+  return readFileSync(filePath);
 }
 
 export interface ApiRoute {
@@ -979,7 +986,14 @@ export function createWebServer(config: ServerConfig) {
 
     if (path.startsWith("/assets/")) {
       const assetName = path.slice("/assets/".length);
-      if (assetName.includes("..") || assetName.includes("/")) {
+      /*
+        Flat asset names only, plus the brand fonts: style.css declares them as
+        `fonts/…` relative to itself, so that one subdirectory must resolve.
+      */
+      if (
+        assetName.includes("..") ||
+        !/^(?:fonts\/)?[A-Za-z0-9][A-Za-z0-9._-]*$/.test(assetName)
+      ) {
         send404(res);
         logRequest("GET", path, 404, requestId);
         return;
@@ -1298,7 +1312,7 @@ export function createWebServer(config: ServerConfig) {
           <td>${escapeHtml(version.issueDate)}</td>
           <td>${escapeHtml(version.nextUpdateDate)}</td>
           <td>${version.signatureValid ? "&#x2705; valid" : "&#x274C; invalid"}</td>
-          <td><a class="btn btn-sm" target="_blank" rel="noopener noreferrer" href="/lists/${encodeURIComponent(listKey)}/versions/${version.sequenceNumber}/xml">XML</a></td>
+          <td><a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="/lists/${encodeURIComponent(listKey)}/versions/${version.sequenceNumber}/xml">XML</a></td>
         </tr>`,
       )
       .join("");
@@ -1309,15 +1323,17 @@ export function createWebServer(config: ServerConfig) {
           trustedListStore.readFixtureMetadata(listKey, newest.sequenceNumber),
         )
       : [];
-    const body = `
-<h1>${escapeHtml(listKey)}${listDefects.length > 0 ? ` ${brokenBadge()}` : ""}</h1>
-${xmlListSubtitle(acceptedProfiles)}
+    const body = `${pageHero({
+      title: `${escapeHtml(listKey)}${listDefects.length > 0 ? ` ${brokenBadge()}` : ""}`,
+      meta: xmlListSubtitle(acceptedProfiles),
+    })}
+${pageSection(`
 ${brokenListSectionHtml(listDefects, "TS 119 612")}
 <div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
 <table class="catalogue-table">
   <thead><tr><th>Sequence</th><th>Issue Date</th><th>Next Update</th><th>Signature</th><th>Open</th></tr></thead>
   <tbody>${rows}</tbody>
-</table>`;
+</table>`)}`;
     sendHtml(res, 200, page(listKey, body));
   }
 
@@ -1396,7 +1412,7 @@ ${brokenListSectionHtml(listDefects, "TS 119 612")}
 
   function serveOpenApi(res: ServerResponse, format: "yaml" | "json"): void {
     const p = resolve(assetsDir, "openapi.yaml");
-    const content = readFileBounded(p, maxFileBytes);
+    const content = readFileBounded(p, maxFileBytes)?.toString("utf-8") ?? null;
     if (content === null) {
       send404(res, "OpenAPI spec not found");
       return;
@@ -1446,19 +1462,19 @@ ${brokenListSectionHtml(listDefects, "TS 119 612")}
   function serveDocs(res: ServerResponse): void {
     const html = page(
       "API Documentation",
-      `
-<h1>API Documentation</h1>
-<p class="lead">Wallet Provider and PID Provider LoTE API &mdash; a read-only HTTP API
-over the published Lists of Trusted Entities.</p>
-
+      `${pageHero({
+        title: "API Documentation",
+        description: `<p>Wallet Provider and PID Provider LoTE API &mdash; a read-only HTTP API
+over the published Lists of Trusted Entities.</p>`,
+      })}
+${pageSection(`
 <div class="card api-docs">
   <iframe class="api-docs-frame" src="/docs/reference" title="API reference"
     loading="lazy"></iframe>
 </div>
 
 <p><a class="btn btn-outline btn-md" href="/openapi.yaml">Download /openapi.yaml</a>
-<a class="btn btn-outline btn-md" href="/docs/reference">Open reference in a new page</a></p>
-`,
+<a class="btn btn-outline btn-md" href="/docs/reference">Open reference in a new page</a></p>`)}`,
     );
     sendHtml(res, 200, html);
   }
@@ -1525,11 +1541,11 @@ over the published Lists of Trusted Entities.</p>
   ): string {
     const base = `/api/v1/lists/${encodeURIComponent(listKey)}/versions/${sequenceNumber}`;
     const links = [
-      `<a class="btn btn-sm" target="_blank" rel="noopener noreferrer" href="${base}/lote">JSON</a>`,
-      `<a class="btn btn-sm" target="_blank" rel="noopener noreferrer" href="/lists/${encodeURIComponent(listKey)}/versions/${sequenceNumber}/jades">JAdES</a>`,
+      `<a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="${base}/lote">JSON</a>`,
+      `<a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="/lists/${encodeURIComponent(listKey)}/versions/${sequenceNumber}/jades">JAdES</a>`,
       ...(s.hasLoteXml(listKey, sequenceNumber)
         ? [
-            `<a class="btn btn-sm" target="_blank" rel="noopener noreferrer" href="/lists/${encodeURIComponent(listKey)}/versions/${sequenceNumber}/xml">XML</a>`,
+            `<a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="/lists/${encodeURIComponent(listKey)}/versions/${sequenceNumber}/xml">XML</a>`,
           ]
         : []),
     ];
@@ -1542,7 +1558,7 @@ over the published Lists of Trusted Entities.</p>
   ): Promise<void> {
     try {
       const { listPlainName, familyChip } = await import("./views/colors.js");
-      const lead = `<p class="lead">Browse here EUDI Trusted lists. For testing
+      const intro = `<p>Browse here EUDI Trusted lists. For testing
         and debugging purposes only.</p>`;
 
       const keys = s.listKeys();
@@ -1552,7 +1568,8 @@ over the published Lists of Trusted Entities.</p>
           200,
           page(
             "Catalogue",
-            `<h1>Published Lists</h1>${lead}<div class="card"><p>No lists have been published yet.</p></div>`,
+            `${pageHero({ title: "Published Lists", description: intro })}
+${pageSection(`<div class="card"><p>No lists have been published yet.</p></div>`)}`,
           ),
         );
         return;
@@ -1630,20 +1647,21 @@ over the published Lists of Trusted Entities.</p>
         200,
         page(
           "Catalogue",
-          `<h1>Published Lists</h1>${lead}
-        <div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
-        <table class="catalogue-table">
-        <thead><tr><th>Trusted List</th><th>Trusted List Family</th><th>Latest Seq</th><th>Issue Date</th><th>Next Update</th><th>Signature</th><th>Trust</th><th>Broken</th><th>Open</th></tr></thead>
-        <tbody>${rows}</tbody>
-        </table>
-        <script>
-          document.addEventListener("click", function (event) {
-            if (!(event.target instanceof Element)) return;
-            document.querySelectorAll(".broken-fixture-popover[open]").forEach(function (popover) {
-              if (!popover.contains(event.target)) popover.removeAttribute("open");
-            });
-          });
-        </script>`,
+          `${pageHero({ title: "Published Lists", description: intro })}
+${pageSection(`
+<div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
+<table class="catalogue-table">
+<thead><tr><th>Trusted List</th><th>Trusted List Family</th><th>Latest Seq</th><th>Issue Date</th><th>Next Update</th><th>Signature</th><th>Trust</th><th>Broken</th><th>Open</th></tr></thead>
+<tbody>${rows}</tbody>
+</table>
+<script>
+  document.addEventListener("click", function (event) {
+    if (!(event.target instanceof Element)) return;
+    document.querySelectorAll(".broken-fixture-popover[open]").forEach(function (popover) {
+      if (!popover.contains(event.target)) popover.removeAttribute("open");
+    });
+  });
+</script>`)}`,
         ),
       );
     } catch {
@@ -1670,7 +1688,7 @@ over the published Lists of Trusted Entities.</p>
         <td>${escapeHtml(v.issueDate)}</td>
         <td>${escapeHtml(v.nextUpdateDate)}</td>
         <td>${v.signatureValid ? "&#x2705; valid" : "&#x274C; invalid"}</td>
-        <td><a class="btn btn-sm" target="_blank" rel="noopener noreferrer" href="/api/v1/lists/${encodeURIComponent(listKey)}/versions/${String(v.sequenceNumber)}/lote">JSON</a> <a class="btn btn-sm" target="_blank" rel="noopener noreferrer" href="/lists/${encodeURIComponent(listKey)}/versions/${String(v.sequenceNumber)}/jades">JAdES</a></td>
+        <td><a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="/api/v1/lists/${encodeURIComponent(listKey)}/versions/${String(v.sequenceNumber)}/lote">JSON</a> <a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="/lists/${encodeURIComponent(listKey)}/versions/${String(v.sequenceNumber)}/jades">JAdES</a></td>
       </tr>`;
       }
       const family = signingConfig
@@ -1687,16 +1705,19 @@ over the published Lists of Trusted Entities.</p>
         200,
         page(
           listKey,
-          `<h1>${escapeHtml(listKey)}${
-            listDefects.length > 0 ? ` ${brokenBadge()}` : ""
-          }</h1>
-        ${jsonListSubtitle(family)}
-        ${brokenListSectionHtml(listDefects)}
-        <div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
-        <table class="catalogue-table">
-        <thead><tr><th>Sequence</th><th>Issue Date</th><th>Next Update</th><th>Signature</th><th>Open</th></tr></thead>
-        <tbody>${rows}</tbody>
-        </table>`,
+          `${pageHero({
+            title: `${escapeHtml(listKey)}${
+              listDefects.length > 0 ? ` ${brokenBadge()}` : ""
+            }`,
+            meta: jsonListSubtitle(family),
+          })}
+${pageSection(`
+${brokenListSectionHtml(listDefects)}
+<div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
+<table class="catalogue-table">
+<thead><tr><th>Sequence</th><th>Issue Date</th><th>Next Update</th><th>Signature</th><th>Open</th></tr></thead>
+<tbody>${rows}</tbody>
+</table>`)}`,
         ),
       );
     } catch {
@@ -1755,11 +1776,14 @@ over the published Lists of Trusted Entities.</p>
         200,
         page(
           `${listKey} - Version ${sequence}`,
-          `<h1>${escapeHtml(listKey)} - Version ${sequence}</h1>
-${jsonListSubtitle(family)}
+          `${pageHero({
+            title: `${escapeHtml(listKey)} - Version ${sequence}`,
+            meta: jsonListSubtitle(family),
+          })}
+${pageSection(`
 ${fixturePanelHtml(s.readFixtureMetadata(listKey, sequence))}
 <div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
-<div class="card"><h2>List Information</h2>
+<div class="card">${panelHead("<h2>List Information</h2>")}
 <table class="kv-table">
 <tr><th>Trusted List</th><td>${listChip(manifest.listKey)}</td></tr>
 <tr><th>LoTE Identifier</th><td><code>${escapeHtml(manifest.loteIdentifier)}</code></td></tr>
@@ -1770,13 +1794,13 @@ ${fixturePanelHtml(s.readFixtureMetadata(listKey, sequence))}
 <tr><th>Territory</th><td>${escapeHtml(manifest.territory)}</td></tr>
 <tr><th>Publication Timestamp</th><td>${escapeHtml(manifest.publicationTimestamp)}</td></tr>
 </table></div>
-<div class="card"><h2>Signature &amp; Validation</h2>
+<div class="card">${panelHead("<h2>Signature &amp; Validation</h2>")}
 <table class="kv-table">
 <tr><th>Signature Valid</th><td>${manifest.signatureValid ? "&#x2705; Yes" : "&#x274C; No"}</td></tr>
 <tr><th>ETSI Schema Valid</th><td>${manifest.etsiSchemaValid ? "&#x2705; Yes" : "&#x274C; No"}</td></tr>
 <tr><th>Signer Trust</th><td><strong>not evaluated</strong></td></tr>
 </table></div>
-<div class="card"><h2>Signing Certificate</h2>
+<div class="card">${panelHead("<h2>Signing Certificate</h2>")}
 <table class="kv-table">
 <tr><th>Subject</th><td>${escapeHtml(manifest.certificateSubject)}</td></tr>
 <tr><th>Issuer</th><td>${escapeHtml(manifest.certificateIssuer)}</td></tr>
@@ -1789,14 +1813,13 @@ ${inspectorPanelHtml(
   listKey,
   sequence,
 )}
-${entityRows ? `<div class="card"><h2>Entities &amp; Services</h2><table class="catalogue-table"><thead><tr><th>Trusted Entity Name (TEName)</th><th>Services</th></tr></thead><tbody>${entityRows}</tbody></table></div>` : ""}
+${entityRows ? `<div class="card">${panelHead("<h2>Entities &amp; Services</h2>")}<table class="catalogue-table"><thead><tr><th>Trusted Entity Name (TEName)</th><th>Services</th></tr></thead><tbody>${entityRows}</tbody></table></div>` : ""}
 ${versionDownloadsHtml(listKey, sequence)}
-<div class="card"><h2>Artifact Hashes</h2>
+<div class="card">${panelHead("<h2>Artifact Hashes</h2>")}
 <table class="kv-table">
 <tr><th>Compact JAdES SHA-256</th><td><code>${escapeHtml(manifest.compactJadesSha256)}</code></td></tr>
 <tr><th>LoTE JSON SHA-256</th><td><code>${escapeHtml(manifest.loteJsonSha256)}</code></td></tr>
-</table></div>
-`,
+</table></div>`)}`,
         ),
       );
     } catch {
@@ -2903,10 +2926,11 @@ ${versionDownloadsHtml(listKey, sequence)}
       200,
       guiPage(
         "Application submitted",
-        `<h1>Application submitted</h1>
-         <p>${escapeHtml(message)}</p>
-         <p>Reference: <code>${escapeHtml(record.id)}</code></p>
-         <p><a class="btn btn-primary btn-md" href="/onboarding">Back to onboarding</a></p>`,
+        `${pageHero({ title: "Application submitted" })}
+${pageSection(`
+<p>${escapeHtml(message)}</p>
+<p>Reference: <code>${escapeHtml(record.id)}</code></p>
+<p><a class="btn btn-primary btn-md" href="/onboarding">Back to onboarding</a></p>`)}`,
       ),
     );
     logRequest("POST", form.path, 200, requestId);
@@ -3003,12 +3027,15 @@ ${versionDownloadsHtml(listKey, sequence)}
         200,
         guiPage(
           "Intentionally broken Trusted List created",
-          `<h1>Intentionally broken Trusted List created</h1>
-<p>${listChip(result.listKey)} <span class="chip chip-standard">ETSI TS 119 612</span> <span class="chip chip-format">XML / XAdES-B-B</span></p>
+          `${pageHero({
+            title: "Intentionally broken Trusted List created",
+            meta: `${listChip(result.listKey)} <span class="chip chip-standard">ETSI TS 119 612</span> <span class="chip chip-format">XML / XAdES-B-B</span>`,
+          })}
+${pageSection(`
 ${brokenListSectionHtml(result.fixture.selectedDefects, "TS 119 612")}
 ${fixturePanelHtml(JSON.stringify(result.fixture))}
 <p><a class="btn btn-primary btn-md" href="/lists/${encodeURIComponent(result.listKey)}">Open the Trusted List</a>
-<a class="btn btn-outline btn-md" href="/api/v1/lists/${encodeURIComponent(result.listKey)}/versions/${result.sequenceNumber}/trusted-list.xml">Download the XML</a></p>`,
+<a class="btn btn-outline btn-md" href="/api/v1/lists/${encodeURIComponent(result.listKey)}/versions/${result.sequenceNumber}/trusted-list.xml">Download the XML</a></p>`)}`,
         ),
       );
       logRequest("POST", "/admin/trusted-lists/create", 200, requestId);
@@ -3437,9 +3464,9 @@ ${fixturePanelHtml(JSON.stringify(result.fixture))}
             200,
             guiPage(
               "Application Submitted",
-              `<h1>Application Submitted</h1>
-<div class="card">
-<h2>&#x2705; Your application has been submitted.</h2>
+              `${pageHero({ title: "Application Submitted" })}
+${pageSection(`
+<div class="card">${panelHead("<h2>&#x2705; Your application has been submitted.</h2>")}
 <table class="kv-table">
 <tr><th>Application ID</th><td><code>${escapeHtml(app.id)}</code></td></tr>
 <tr><th>Status</th><td><span class="badge info">${escapeHtml(app.state)}</span></td></tr>
@@ -3450,7 +3477,7 @@ ${fixturePanelHtml(JSON.stringify(result.fixture))}
 </table>
 ${outcome}
 </div>
-<p><a href="/" class="btn">Return to Catalogue</a></p>`,
+<p><a href="/" class="btn btn-outline">Return to Catalogue</a></p>`)}`,
             ),
           );
           logRequest("GET", path, 200, requestId);
@@ -3535,7 +3562,7 @@ ${outcome}
                 400,
                 guiPage(
                   "Manage Lists",
-                  `<div class="error-msg">${escapeHtml(result.error)}</div>${adminManageListsHtml(managedLists())}`,
+                  adminManageListsHtml(managedLists(), result.error),
                 ),
               );
               logRequest("POST", path, 400, requestId);

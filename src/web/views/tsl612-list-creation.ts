@@ -10,6 +10,7 @@
  */
 import { xmlStandardChips } from "./tsl612-onboarding.js";
 import { familyChip } from "./colors.js";
+import { pageHero, pageSection, panelHead } from "./layout.js";
 import { TSL_PROFILE_REGISTRY } from "../../core/tsl612/registry.js";
 import { xmlDefects } from "../../core/tsl612/defects.js";
 import { stageLabel } from "./broken-list.js";
@@ -120,21 +121,24 @@ export function createTrustedListFormHtml(
     )
     .join("");
 
-  return `
-<h1>Create XML Trusted List</h1>
-<p class="lead lead-wide">Declare a national ETSI TS 119 612 Trusted List and
+  const hero = pageHero({
+    title: "Create XML Trusted List",
+    description: `<p>Declare a national ETSI TS 119 612 Trusted List and
 publish its first, empty version. The list becomes selectable on the onboarding
 forms of every service profile it accepts, and version 1 is signed as XAdES-B-B
-and assessed by the Trust Inspector immediately.</p>
-<p>${xmlStandardChips()}</p>
+and assessed by the Trust Inspector immediately.</p>`,
+    meta: xmlStandardChips(),
+  });
 
+  return `
+${hero}
+${pageSection(`
 ${options.error ? `<div class="notice notice-error">${escape(options.error)}</div>` : ""}
 ${options.notice ? `<div class="notice notice-info">${escape(options.notice)}</div>` : ""}
 
 <form method="post" action="/admin/trusted-lists/create" class="onboarding-form">
 
-  <div class="card">
-    <h2>List</h2>
+  <div class="card">${panelHead("<h2>List</h2>")}
     <h3>Service profiles accepted</h3>
     <p class="field-help">One XML Trusted List may accept EAA, QEAA or both.
     Only the profiles chosen here appear on the onboarding forms for this list.</p>
@@ -150,8 +154,7 @@ ${options.notice ? `<div class="notice notice-info">${escape(options.notice)}</d
     })}
   </div>
 
-  <div class="card">
-    <h2>Scheme operator</h2>
+  <div class="card">${panelHead("<h2>Scheme operator</h2>")}
     ${field("schemeOperatorName", "Scheme operator name", v, {
       required: true,
       help: "Published as <code>SchemeOperatorName</code>. The signing certificate's subject organisation (O) must equal this exactly.",
@@ -174,8 +177,7 @@ ${options.notice ? `<div class="notice notice-info">${escape(options.notice)}</d
     })}
   </div>
 
-  <div class="card">
-    <h2>Scheme URIs</h2>
+  <div class="card">${panelHead("<h2>Scheme URIs</h2>")}
     ${field("schemeInformationUri", "Scheme information URL", v, {
       required: true,
       placeholder: "https://",
@@ -195,8 +197,7 @@ ${options.notice ? `<div class="notice notice-info">${escape(options.notice)}</d
     })}
   </div>
 
-  <div class="card">
-    <h2>Pointer to the EU LOTL</h2>
+  <div class="card">${panelHead("<h2>Pointer to the EU LOTL</h2>")}
     <p class="field-help">Every EU Member State Trusted List points at the EU
     List of Trusted Lists. The Trust Inspector checks that the declared scheme
     operator matches the pointer certificates, so these two fields must
@@ -213,8 +214,7 @@ ${options.notice ? `<div class="notice notice-info">${escape(options.notice)}</d
     })}
   </div>
 
-  <div class="card">
-    <h2>Signing Material</h2>
+  <div class="card">${panelHead("<h2>Signing Material</h2>")}
     <p class="field-help">Server-side paths to the list's signing key and
     certificate. The private key is read by the publisher and never uploaded
     through this form.</p>
@@ -244,8 +244,7 @@ ${options.notice ? `<div class="notice notice-info">${escape(options.notice)}</d
     })}
   </div>
 
-  <div class="card">
-    <h2>Intentionally broken test fixture</h2>
+  <div class="card">${panelHead("<h2>Intentionally broken test fixture</h2>")}
     <p class="field-help">Leave every box clear for a healthy Trusted List.
     Select one defect to publish a list that is deliberately non-conformant in
     exactly one way, or several to combine them. The list is always compiled
@@ -258,5 +257,6 @@ ${options.notice ? `<div class="notice notice-info">${escape(options.notice)}</d
   <div class="form-actions">
     <button type="submit" class="btn btn-primary btn-md">Create Trusted List</button>
   </div>
-</form>`;
+</form>
+`)}`;
 }

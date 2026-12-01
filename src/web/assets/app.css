@@ -1,46 +1,21 @@
 /*
   Credimi EUDI Trusted Lists — application styles.
 
-  Shared Credimi design tokens and components (topbar, footer, cards, buttons,
-  badges, page shell, responsive breakpoints) live in style.css, adapted from
-  the EUDI Conformance Atlas. Only publisher-specific surfaces are defined here:
-  the product lockup, catalogue/manifest tables, onboarding cards, forms,
-  notices and the embedded API reference.
+  Loaded after style.css, the runtime copy of brand/style.css, which owns the
+  Credimi tokens and components: topbar, footer, hero band, page sections,
+  section intros, panel heads, cards, buttons, badges and form fields
+  (DESIGN.md §1). Only publisher-specific surfaces are defined here: the footer
+  mark, the colour coding of families and lists, catalogue and key/value tables,
+  onboarding cards, the publisher's form markup, notices, the embedded API
+  reference and the Credimi Extras banner.
 */
 
 /*
-  --- Product lockup ---
+  --- Footer mark ---
 
-  The logo boxes match the Credimi Capture Wallet shell (HITL reference
-  `credimi-capture-wallet-master/src/ui.ts`): a square, padded, contained box
-  of 42px in the topbar and 56px in the footer.
+  The negative mark sits in a square, padded, contained box on the dark footer,
+  as in the Credimi Capture Wallet shell.
 */
-.tlp-product-name {
-  color: var(--fg);
-  font-size: var(--fs-sm);
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.topbar-logo {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  height: auto;
-  color: var(--fg);
-  font-weight: 800;
-  text-decoration: none;
-}
-
-.topbar-logo img {
-  box-sizing: border-box;
-  width: 42px;
-  height: 42px;
-  padding: 4px;
-  object-fit: contain;
-  flex: 0 0 auto;
-}
-
 .tlp-footer-logo {
   box-sizing: border-box;
   width: 56px;
@@ -53,12 +28,20 @@
 .footer-brand {
   display: inline-flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-4);
   min-width: 0;
 }
 
-.footer-brand p {
-  color: rgba(255, 255, 255, 0.7);
+/* The ForkBomb attribution sits on indigo: its one link reads in the bar's ink. */
+.footer-sub-bar a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.footer-sub-bar a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 
 /*
@@ -87,7 +70,7 @@
   flex-direction: column;
 }
 
-.page-shell-main > .page-content {
+.page-shell-main > .page-main {
   flex: 1;
 }
 
@@ -199,7 +182,7 @@ a .chip {
   count here must stay in step with `LIST_SWATCH_COUNT` in colors.ts.
 */
 .chip-list {
-  font-family: "JetBrains Mono", "Fira Code", monospace;
+  font-feature-settings: var(--font-data-features);
   font-weight: 500;
 }
 
@@ -255,10 +238,12 @@ a .chip {
   The Catalogue names a list as plain text, not as a chip: the row already
   carries the family chip, so a filled list chip beside it would be a badge
   inside a badge. The colour is the family's chip text colour, so the plain
-  name still reads as belonging to that family.
+  name still reads as belonging to that family. A list key is an identifier,
+  not code, so it is Inter with the data features (DESIGN.md §6).
 */
 .list-name {
-  font-family: "JetBrains Mono", "Fira Code", monospace;
+  font-family: var(--font-sans);
+  font-feature-settings: var(--font-data-features);
   font-weight: 500;
   background: none;
   border: 0;
@@ -310,43 +295,42 @@ a:has(.list-name) {
 }
 
 /* --- Page rhythm --- */
-.content h1,
-.content h2 {
+.page-section h2 {
   margin-bottom: var(--space-3);
 }
 
 /*
-  The Atlas heading scale is sized for page and section titles; headings that
-  label a card are one step down so they do not compete with the page title.
+  Headings that label a card are sub-headings (DESIGN.md §8 Panel head), so
+  they do not compete with the section intro above them.
 */
 .card h2 {
-  font-size: var(--fs-xl);
-  line-height: 1.364;
-  letter-spacing: normal;
+  font: 700 var(--fs-xl) / var(--lh-xl) var(--font-sans);
+  letter-spacing: -0.01em;
 }
 
 .card h3 {
-  font-size: var(--fs-lg);
-  line-height: 1.5;
+  font: 700 var(--fs-lg) / var(--lh-lg) var(--font-sans);
   letter-spacing: normal;
 }
 
-.content p,
-.content ul,
-.content table,
-.content form {
+.panel-head > :is(h2, h3),
+.section-intro-title {
+  margin: 0;
+}
+
+.page-section p,
+.page-section ul,
+.page-section table,
+.page-section form {
   margin-bottom: var(--space-4);
 }
 
-.content ul {
+.page-section ul {
   padding-left: var(--space-6);
 }
 
-.lead {
-  font-size: var(--fs-md);
-  color: var(--fg-muted);
-  max-width: 68ch;
-  line-height: 1.6;
+.section-intro-description p {
+  margin-bottom: 0;
 }
 
 /*
@@ -364,97 +348,62 @@ a:has(.list-name) {
   margin-top: 0;
 }
 
-/* --- Notices / alerts --- */
+/*
+  --- Notices ---
+
+  Notices take the brand alert look (DESIGN.md §11 Alerts): a 1px border and
+  text in the variant's colour, on 60% white, with the 8px alert radius. They
+  carry no icon column, so they keep their own class rather than `.alert`.
+*/
 .notice,
 .trust-notice,
 .error-msg,
 .success-msg,
 .warn-msg {
-  border: 1px solid var(--border);
-  border-left-width: 4px;
+  border: 1px solid currentColor;
   border-radius: var(--radius-md);
-  padding: var(--space-3) var(--space-4);
+  background: rgba(255, 255, 255, 0.6);
+  padding: 17px;
   margin: var(--space-4) 0;
-  font-size: var(--fs-sm);
-  line-height: 1.5;
+  font-size: var(--fs-base);
+  line-height: var(--lh-base);
 }
 
 .notice-warning,
 .trust-notice,
 .warn-msg {
-  background: var(--warning-bg);
-  border-color: var(--warning);
-  color: var(--fg);
+  color: var(--warning-fg);
 }
 
 .notice-info {
-  background: var(--info-bg);
-  border-color: var(--info);
-  color: var(--fg);
+  color: var(--brand-primary);
 }
 
 .success-msg {
-  background: var(--success-bg);
-  border-color: var(--success);
+  color: var(--success-border);
 }
 
 .notice-error,
 .error-msg {
-  background: var(--destructive-bg);
-  border-color: var(--destructive);
+  color: var(--destructive);
 }
 
-/* --- Buttons: default size for bare .btn (style.css only sizes modifiers) --- */
-.btn {
+/* --- Buttons --- */
+
+/* style.css sizes a button only through a modifier; an unsized one is md. */
+.btn:not(.btn-sm, .btn-md, .btn-lg) {
   height: 36px;
-  padding: 0 var(--space-4);
-  background: var(--bg);
-  color: var(--fg);
-  border: 1px solid var(--border);
+  padding: 0 var(--space-5);
 }
 
-.btn:hover {
-  border-color: var(--border-strong);
-  background: var(--bg-muted);
+/* DESIGN.md §11 Secondary: a soft action adjacent to a primary. */
+.btn-secondary {
+  background: var(--brand-secondary-deep);
+  color: var(--brand-primary);
 }
 
-/*
-  The bare .btn defaults above are declared after style.css, so the Atlas
-  variants must restate their fill to win the cascade.
-*/
-.btn.btn-primary {
-  background: var(--brand-primary);
-  border-color: transparent;
-  color: white;
-}
-
-.btn.btn-primary:hover {
-  background: var(--brand-primary-700);
-  border-color: transparent;
-  color: white;
-}
-
-.btn.btn-outline {
-  background: var(--bg);
-  color: var(--fg);
-  border: 1px solid var(--border);
-}
-
-.btn.btn-outline:hover {
-  border-color: var(--border-strong);
-  background: var(--bg-muted);
-}
-
-.btn-danger {
-  background: var(--destructive);
-  border-color: transparent;
-  color: white;
-}
-
-.btn-danger:hover {
-  background: oklch(0.42 0.2 25);
-  border-color: transparent;
-  color: white;
+.btn-secondary:hover {
+  background: var(--brand-secondary-strong);
 }
 
 .delete-list-dialog {
@@ -478,7 +427,6 @@ a:has(.list-name) {
 
 .delete-list-dialog__content {
   padding: var(--space-5);
-  border-left: 6px solid var(--destructive);
 }
 
 .delete-list-dialog__content h2 {
@@ -491,10 +439,6 @@ a:has(.list-name) {
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: var(--space-4);
-}
-
-.btn-sm {
-  height: 28px;
 }
 
 /* --- Badges used by the publisher state machine --- */
@@ -518,7 +462,13 @@ a:has(.list-name) {
   color: var(--fg-muted);
 }
 
-/* --- Tables --- */
+/*
+  --- Tables ---
+
+  Data tables follow the Credimi Scoreboard (DESIGN.md §11 Tables): a white
+  surface on the lavender wash with no border, a 40px lavender header band of
+  uppercase labels, and hairline rows.
+*/
 .catalogue-table,
 .kv-table {
   width: 100%;
@@ -529,26 +479,25 @@ a:has(.list-name) {
 }
 
 .catalogue-table {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius);
   overflow: hidden;
 }
 
 .catalogue-table th {
   text-align: left;
-  padding: var(--space-2) var(--space-3);
-  border-bottom: 2px solid var(--border);
+  height: 40px;
+  padding: 0 var(--space-3);
   font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--fg-muted);
+  font-weight: 500;
+  color: var(--brand-primary);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.14em;
   white-space: nowrap;
-  background: var(--bg-muted);
+  background: var(--brand-secondary-strong);
 }
 
 .catalogue-table td {
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-3);
   border-bottom: 1px solid var(--border);
   vertical-align: top;
 }
@@ -581,10 +530,10 @@ a:has(.list-name) {
   width: 220px;
   padding: var(--space-2) var(--space-3);
   color: var(--fg-muted);
-  font-weight: 600;
+  font-weight: 500;
   font-size: var(--fs-xs);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.14em;
   vertical-align: top;
   border-bottom: 1px solid var(--border);
 }
@@ -602,7 +551,7 @@ a:has(.list-name) {
 
 /*
   Wide content scrolls inside its card instead of stretching the page. The
-  page width itself is owned by the Atlas .container inside .page-content.
+  page width itself is owned by the .container inside each page section.
 */
 .card {
   max-width: 100%;
@@ -684,7 +633,7 @@ fieldset legend {
 
 fieldset {
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius);
   padding: var(--space-4);
   margin: var(--space-4) 0;
 }
@@ -692,75 +641,65 @@ fieldset {
 fieldset legend {
   padding: 0 var(--space-2);
   font-size: var(--fs-xs);
+  font-weight: 500;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.14em;
   color: var(--fg-muted);
 }
 
+/*
+  The publisher's form controls take the brand form-field look (DESIGN.md §11
+  Inputs): 44px, --radius, a 1px --border-strong, white, with a 600/14 value; a
+  textarea starts at 96px and resizes vertically only. Search inputs keep the
+  36px toolbar size from style.css.
+*/
 input[type="text"],
-input[type="search"],
 input[type="url"],
 input[type="email"],
 input[type="password"],
+input[type="tel"],
+input[type="number"],
+input[type="date"],
 select,
 textarea {
-  font-family:
-    "Manrope",
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    sans-serif;
-  font-size: var(--fs-base);
-  padding: 0 var(--space-4);
-  height: 36px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
   background: var(--bg);
   color: var(--fg);
-  width: 100%;
-  transition:
-    border-color 200ms ease-out,
-    box-shadow 200ms ease-out;
+  font: 600 var(--fs-base) var(--font-sans);
+  box-shadow: none;
 }
 
 textarea {
-  height: auto;
-  padding: var(--space-3) var(--space-4);
-  line-height: 1.5;
-  font-family: "JetBrains Mono", "Fira Code", monospace;
-  font-size: var(--fs-sm);
+  min-height: 96px;
+  padding: var(--space-3) 14px;
+  font-weight: 400;
+  line-height: var(--lh-base);
   resize: vertical;
 }
 
-select {
-  appearance: none;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--fg-muted) 50%),
-    linear-gradient(135deg, var(--fg-muted) 50%, transparent 50%);
-  background-position:
-    calc(100% - 18px) 16px,
-    calc(100% - 13px) 16px;
-  background-size:
-    5px 5px,
-    5px 5px;
-  background-repeat: no-repeat;
-  padding-right: var(--space-8);
-}
-
+input[type="text"]:focus,
 input[type="url"]:focus,
 input[type="email"]:focus,
 input[type="password"]:focus,
+input[type="tel"]:focus,
+input[type="number"]:focus,
+input[type="date"]:focus,
 select:focus,
 textarea:focus {
-  outline: none;
-  border-color: var(--brand-primary);
-  box-shadow: 0 0 0 3px oklch(0.2955 0.1659 277.31 / 0.18);
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-color: var(--border-strong);
+  box-shadow: none;
 }
 
 .field-help {
   display: block;
   font-size: var(--fs-xs);
-  color: var(--fg-muted);
+  color: var(--fg-subtle);
   margin-top: var(--space-1);
   line-height: 1.5;
 }
@@ -867,7 +806,7 @@ textarea:focus {
 }
 
 .cert-preview {
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-xs);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -950,11 +889,6 @@ textarea:focus {
   margin-top: var(--space-2);
 }
 
-/* The onboarding introduction reads across the content column, not a narrow measure. */
-.lead-wide {
-  max-width: none;
-}
-
 /* --- Trusted List creation --- */
 .tl-create-form fieldset {
   margin-top: var(--space-5);
@@ -974,29 +908,6 @@ textarea:focus {
 }
 
 @media (max-width: 640px) {
-  .tlp-product-name {
-    display: none;
-  }
-
-  /*
-    Six nav entries do not fit a phone width. Rather than wrapping out of the
-    fixed-height topbar, the nav scrolls sideways and each label stays intact.
-  */
-  .topbar-nav {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-
-  .topbar-nav::-webkit-scrollbar {
-    display: none;
-  }
-
-  .topbar-nav a {
-    white-space: nowrap;
-  }
-
   .form-actions .btn {
     width: 100%;
     justify-content: center;
@@ -1013,7 +924,7 @@ textarea:focus {
 
 .badge-warning {
   background: var(--warning-bg);
-  color: var(--warning);
+  color: var(--warning-fg);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1085,18 +996,20 @@ textarea:focus {
 .credimi-extras-bar {
   background: var(--brand-secondary);
   color: var(--brand-primary);
-  padding: 7px var(--space-4);
-  font-size: 12.5px;
-  line-height: 1.45;
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .credimi-extras-bar-footer {
   /* Darkens the footer's own brand fill rather than introducing a new colour. */
-  background: rgba(0, 0, 0, 0.35);
+  background: rgba(0, 0, 0, 0.3);
+  /* Keeps it distinct from the ForkBomb attribution bar above (DESIGN.md §13). */
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
   color: rgba(255, 255, 255, 0.85);
-  padding: 9px var(--space-4);
-  font-size: 12.5px;
-  line-height: 1.45;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
 }
 
 .credimi-extras-bar-inner {

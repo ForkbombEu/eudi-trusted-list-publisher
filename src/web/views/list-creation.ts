@@ -4,6 +4,7 @@ import {
 } from "../../core/authoring/list-creation.js";
 import { PROFILE_REGISTRY } from "../../core/profiles/registry.js";
 import { familyChip, listChip } from "./colors.js";
+import { pageHero, pageSection, panelHead } from "./layout.js";
 
 /**
  * The administration form that creates a Trusted List, and the confirmation
@@ -66,12 +67,16 @@ export function createListFormHtml(
       ? deriveListKeyFromParts(v.schemeTerritory, v.schemeOperatorName)
       : null;
 
-  return `
-<h1>Create Trusted List</h1>
-<p class="lead lead-wide">Declare a Trusted List and publish its first, empty
+  const hero = pageHero({
+    title: "Create Trusted List",
+    description: `<p>Declare a Trusted List and publish its first, empty
 version. The list becomes selectable on the onboarding forms of its family, and
-its version 1 is signed and assessed by the Trust Inspector immediately.</p>
+its version 1 is signed and assessed by the Trust Inspector immediately.</p>`,
+  });
 
+  return `
+${hero}
+${pageSection(`
 ${error ? `<div class="notice notice-error">${escape(error)}</div>` : ""}
 ${
   options.signingMaterialNotice
@@ -80,8 +85,7 @@ ${
 }
 
 <form method="post" action="/admin/lists/create" class="onboarding-form tl-create-form">
-  <div class="card">
-    <h2>List</h2>
+  <div class="card">${panelHead("<h2>List</h2>")}
     <div class="form-group">
       <label for="family">Trusted List Family <span class="required">*</span></label>
       <select id="family" name="family" required>
@@ -113,8 +117,7 @@ ${
     </div>
   </div>
 
-  <div class="card">
-    <h2>Scheme Operator</h2>
+  <div class="card">${panelHead("<h2>Scheme Operator</h2>")}
     <div class="form-group">
       <label for="schemeOperatorName">Operator Name <span class="required">*</span></label>
       <input type="text" id="schemeOperatorName" name="schemeOperatorName" required
@@ -155,8 +158,7 @@ ${
     </div>
   </div>
 
-  <div class="card">
-    <h2>Signing Material</h2>
+  <div class="card">${panelHead("<h2>Signing Material</h2>")}
     <p class="field-help">Server-side paths to the list's signing key and
     certificate. The private key is read by the publisher and never uploaded
     through this form.</p>
@@ -189,8 +191,7 @@ ${
     </div>
   </div>
 
-  <div class="card">
-    <h2>Health</h2>
+  <div class="card">${panelHead("<h2>Health</h2>")}
     <div class="form-group">
       <label class="tl-broken-option">
         <input type="radio" name="health" value="healthy" checked>
@@ -219,7 +220,7 @@ ${
     <a href="/admin" class="btn btn-outline btn-md">Cancel</a>
   </div>
 </form>
-`;
+`)}`;
 }
 
 export interface CreatedListSummary {
@@ -240,8 +241,10 @@ export interface CreatedListSummary {
 export function createdListHtml(summary: CreatedListSummary): string {
   const defects = summary.defects ?? [];
   const broken = defects.length > 0;
+  const hero = pageHero({ title: "Trusted List created" });
   return `
-<h1>Trusted List created</h1>
+${hero}
+${pageSection(`
 ${
   broken
     ? `<div class="notice notice-warning"><strong>Intentionally broken test
@@ -286,7 +289,7 @@ expected outcome, not a publication error.</div>`
     <a class="btn btn-outline btn-md" href="/admin">Back to Administration</a>
   </p>
 </div>
-`;
+`)}`;
 }
 
 /** Defect IDs rendered with their catalogue labels. */

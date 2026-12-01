@@ -114,7 +114,7 @@ src/
   xmlsec/             — standalone enveloped XAdES-B-B signer and verifier
   cli/                — CLI commands and entry point
   web/                — Read-only web server and HTML rendering
-    assets/           — Runtime copies of HITL design assets + app.css + OpenAPI
+    assets/           — Runtime copies of brand/ design assets + app.css + OpenAPI
 schemas/
   etsi/               — Vendored ETSI JSON schemas
   authoring/          — Authoring input JSON schema
@@ -278,9 +278,12 @@ itself is reachable.
 ### Runtime asset locations
 
 ```
-src/web/assets/style.css              — byte-for-byte copy of HITL/style.css
-src/web/assets/credimi_logo.svg       — byte-for-byte copy of HITL/credimi_logo.svg
-src/web/assets/credimi_logo_negative.svg — byte-for-byte copy of HITL/credimi_logo_negative.svg
+src/web/assets/style.css              — byte-for-byte copy of brand/style.css
+src/web/assets/fonts/                 — byte-for-byte copies of brand/fonts/ (Inter, Source Code Pro, OFL texts)
+src/web/assets/credimi_logo.svg       — byte-for-byte copy of brand/logos/credimi_logo.svg
+src/web/assets/credimi_logo_negative.svg — byte-for-byte copy of brand/logos/credimi_logo_negative.svg
+src/web/assets/credimi_logo-transp.svg — byte-for-byte copy of brand/logos/credimi_logo-transp.svg
+src/web/assets/credimi_logo-transp_white.svg — byte-for-byte copy of brand/logos/credimi_logo-transp_white.svg
 src/web/assets/app.css                — application-specific layout
 src/web/assets/openapi.yaml           — OpenAPI 3.1 specification
 src/web/assets/stoplight-elements.min.js  — Stoplight Elements 7.15.0 bundle

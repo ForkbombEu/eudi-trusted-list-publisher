@@ -83,7 +83,8 @@ export function listNameColorClass(
 }
 
 /**
- * A single Trusted List named as plain monospace text in its family's colour.
+ * A single Trusted List named as plain text in its family's colour. A list key
+ * is an identifier, not code, so it is set in Inter with the data features.
  *
  * The Catalogue already shows the family as a filled chip on the same row, so
  * a second filled chip for the list key would read as a badge inside a badge.
@@ -92,14 +93,14 @@ export function listPlainName(
   listKey: string,
   family?: string | readonly string[],
 ): string {
-  return `<code class="list-name ${listNameColorClass(family)}">${escape(
+  return `<span class="list-name ${listNameColorClass(family)}">${escape(
     listKey,
-  )}</code>`;
+  )}</span>`;
 }
 
 /** Colour-coded chip naming a single Trusted List, shown by its list key. */
 export function listChip(listKey: string): string {
-  return `<span class="chip chip-list ${listColorClass(
+  return `<span class="chip chip-list ${listColorClass(listKey)}">${escape(
     listKey,
-  )}"><code>${escape(listKey)}</code></span>`;
+  )}</span>`;
 }

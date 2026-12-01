@@ -13,6 +13,7 @@ import {
   type DefectStage,
   type DefectStandard,
 } from "../../core/defects/registry.js";
+import { panelHead } from "./layout.js";
 
 /** When a mutation ran, in words a reader does not have to decode. */
 export function stageLabel(stage: DefectStage): string {
@@ -107,7 +108,7 @@ export function brokenListSectionHtml(
   error.</strong> Do not use it as a source of trust.
 </div>
 <div class="card">
-  <h2>What is broken in this list</h2>
+  ${panelHead("<h2>What is broken in this list</h2>")}
   <table class="catalogue-table">
     <thead><tr><th>Defect</th><th>What this list does</th><th>What a conformant list does</th><th>Normative reference</th></tr></thead>
     <tbody>${rows}</tbody>

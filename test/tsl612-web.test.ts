@@ -333,7 +333,7 @@ describe("XML Trusted List creation and publication visibility", () => {
     expect(row).toBeDefined();
     /* The name is plain text in the colour of the first family it accepts. */
     expect(row).toContain(
-      `<code class="list-name list-name--eaa">${combinedList()}</code>`,
+      `<span class="list-name list-name--eaa">${combinedList()}</span>`,
     );
     expect(row).not.toContain("chip-list--");
     expect(row).toContain("chip-family--eaa");
@@ -369,7 +369,9 @@ describe("XML Trusted List creation and publication visibility", () => {
 
   it("aligns the XML version page with the shared heading and sections", async () => {
     const html = await (await get(`/lists/${eaaList()}/versions/1`)).text();
-    expect(html).toContain(`<h1>${eaaList()} - Version 1</h1>`);
+    expect(html).toContain(
+      `<h1 class="section-intro-title" id="page-title">${eaaList()} - Version 1</h1>`,
+    );
     expect(html).toContain("chip-family--eaa");
     expect(html).toContain("ETSI TS 119 612");
     expect(html).toContain("XML / XAdES-B-B");
