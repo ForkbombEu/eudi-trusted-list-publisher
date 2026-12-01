@@ -46,6 +46,29 @@ export {
   classifyCertificateInput,
   splitPemCertificates,
 } from "./certificate-input.js";
+export {
+  SERVICE_CERTIFICATE_ROLE_POLICIES,
+  assessServiceCertificatesRole,
+  readCertificateKeyUsage,
+} from "./service-certificate-role.js";
+export type {
+  CertificateKeyUsageObservation,
+  ServiceCertificateFamily,
+  ServiceCertificateRoleAssessment,
+  ServiceCertificateRoleName,
+  ServiceCertificateRoleObservation,
+  ServiceCertificateRoleOutcome,
+  ServiceCertificateRolePolicy,
+} from "./service-certificate-role.js";
+export {
+  auditCertificateRoles,
+  renderCertificateRoleAudit,
+} from "./certificate-role-audit.js";
+export type {
+  CertificateRoleAuditFinding,
+  CertificateRoleAuditReport,
+  CertificateRoleRemediationPlan,
+} from "./certificate-role-audit.js";
 export { ApplicationService } from "./application-service.js";
 export {
   createTrustedList,

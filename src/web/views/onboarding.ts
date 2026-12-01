@@ -73,11 +73,15 @@ export interface ListOption {
  * *for* differs per profile and is said on the field itself.
  */
 const CERTIFICATE_EXPLANATION =
-  "The certificate is published as the service ServiceDigitalIdentity, so its " +
-  "subject must identify the provider: set the organisation (O) to exactly the " +
-  "Entity Name entered above. It may be self-signed or issued by a CA — this " +
-  "publisher does not build or verify a certification path, so a self-signed " +
-  "certificate is accepted.";
+  "This field is the service certificate, published as the service " +
+  "ServiceDigitalIdentity. It is not the list's signing certificate: the " +
+  "signing certificate is configured for the list separately and signs the " +
+  "published artifact. The service certificate subject must identify the " +
+  "provider: set the organisation (O) to exactly the Entity Name entered " +
+  "above. It may be self-signed or issued by a CA — this publisher does not " +
+  "build or verify a certification path, so a self-signed certificate is " +
+  "accepted. Where a chain is involved, the CA certificate is a separate " +
+  "certificate, not a replacement for the list signer.";
 
 /** Per-family wording. Field names and the POST contract are identical. */
 interface FormProfile {
@@ -160,8 +164,15 @@ const WALLET_PROFILE: FormProfile = {
   extraUriFields: "",
   requiresServiceUniqueIdentifier: true,
   certificatePurpose:
-    "The certificate used to authenticate and validate components of the " +
-    "wallet unit supplied under the wallet solution.",
+    "The service certificate used to authenticate and validate components " +
+    "of the wallet unit supplied under the wallet solution. Supply a direct " +
+    "component-authentication certificate whose KeyUsage includes " +
+    "digitalSignature or nonRepudiation, or an issuing CA certificate with " +
+    "BasicConstraints CA:TRUE and KeyUsage keyCertSign that validates " +
+    "component certificates. This KeyUsage mapping is the Publisher's local " +
+    "policy for ETSI TS 119 602 Table E.3, which states the certificate role " +
+    "but prescribes no KeyUsage bits. Missing KeyUsage is inconclusive, not a " +
+    "failure.",
   requiresServiceCertificate: true,
   mandateNote: "",
   mandateTitle: "",
@@ -193,8 +204,15 @@ const PID_PROFILE = (
   extraUriFields: "",
   requiresServiceUniqueIdentifier: true,
   certificatePurpose:
-    "The certificate used to verify signatures or seals created by the PID " +
-    "Provider on issued PID.",
+    "The service certificate used to verify signatures or seals created by " +
+    "the PID Provider on issued PID. Supply a direct PID signing or seal " +
+    "certificate whose KeyUsage includes digitalSignature or nonRepudiation. " +
+    "An issuing CA certificate with BasicConstraints CA:TRUE and KeyUsage " +
+    "keyCertSign is only a possible certification path: it is reported as " +
+    "inconclusive, not as a direct signing certificate. This KeyUsage mapping " +
+    "is the Publisher's local policy for ETSI TS 119 602 Table D.3, which " +
+    "states the certificate role but prescribes no KeyUsage bits. Missing " +
+    "KeyUsage is inconclusive, not a failure.",
   requiresServiceCertificate: true,
   mandateNote: "",
   mandateTitle: "",

@@ -133,6 +133,31 @@ version keeps its permanent URL `/lists/<key>/versions/<n>`. The family chips
 appear on the Catalogue row. The **Certificate creation** guide (footer,
 Resources) has a contents bar linking each topic.
 
+The PID and Wallet onboarding forms state the **service-certificate role**
+separately, because Annex D and Annex E expect different things. A PID service
+certificate must be a direct PID signature/seal certificate (`digitalSignature`
+or `nonRepudiation`). A Wallet service certificate may authenticate wallet-unit
+components directly (`digitalSignature`/`nonRepudiation`) or be an issuing CA
+(`keyCertSign` with `BasicConstraints CA:TRUE`). KeyUsage that fits neither role
+is rejected with a field error; a PID issuing-CA certificate and a missing
+KeyUsage are reported as inconclusive warnings, not failures, because the Trust
+Inspector reports them the same way. The KeyUsage mapping is the Publisher's
+local policy for the ETSI tables, which state the role but not the bit
+assignment. The certificate field is the service certificate, never the list's
+signing certificate.
+
+To inspect existing records without changing them:
+
+```bash
+node dist/src/cli/main.js audit-certificate-roles \
+  --authoring-dir ./authoring --publication-dir ./publications
+```
+
+It lists affected PID/Wallet service paths with certificate SHA-256
+fingerprints, CA flag and KeyUsage, and prints a dry-run remediation plan with
+the next sequence number and a fresh signature. It never edits records,
+publications, sequence numbers or signatures, and never publishes.
+
 For a TS 119 612 XML list, choose **Create XML Trusted List** in administration.
 The first **List** panel selects EAA, QEAA or both and asks for the Trusted List
 Name and Scheme Territory. Enter the name without the country prefix; the
@@ -588,6 +613,7 @@ npm run build           # tsc, then copy the pinned XML schemas into dist/
 npm test                # the whole offline suite; contacts no external service
 npm run fixtures:generate   # generate both TS 119 612 fixture suites, offline
 npm run fixtures:verify     # generate them and validate them live
+node dist/src/cli/main.js audit-certificate-roles  # read-only PID/Wallet role audit
 ```
 
 `task build`, `task test`, `task lint`, `task format` and `task run` wrap the

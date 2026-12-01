@@ -19,6 +19,8 @@ import type {
   ServiceHistoryInstance,
 } from "../model/types.js";
 import { LOTE_VERSION_IDENTIFIER } from "../profiles/wallet-provider/constants.js";
+import { X509Certificate } from "node:crypto";
+import { assessServiceCertificatesRole } from "../authoring/service-certificate-role.js";
 import {
   getProfile,
   type ProfileFamily,
@@ -246,6 +248,42 @@ export function compileForProfile(
         throw new Error(
           `Service type '${service.serviceTypeIdentifier}' is not allowed for ${profile.label}.`,
         );
+      }
+      /*
+        The same Annex D/E certificate-role decision as the onboarding parser,
+        applied on the direct compile/API route. Only a locally decidable
+        incompatibility throws; a possible certification path or absent
+        KeyUsage is insufficient evidence and remains publishable with the
+        Inspector free to report it as inconclusive.
+      */
+      const certificates: X509Certificate[] = [];
+      for (const value of service.serviceDigitalIdentity.x509Certificates) {
+        try {
+          certificates.push(
+            new X509Certificate(
+              value.includes("-----BEGIN")
+                ? value
+                : Buffer.from(value, "base64"),
+            ),
+          );
+        } catch {
+          /*
+            A value that is not a certificate carries no role to decide. The
+            onboarding parser rejects such input before it reaches the model;
+            the low-level compiler keeps its existing tolerance for placeholders
+            so unrelated compilation behaviour is not narrowed here.
+          */
+        }
+      }
+      if (certificates.length > 0) {
+        const role = assessServiceCertificatesRole(family, certificates);
+        if (role?.outcome === "incompatible") {
+          const serviceName =
+            service.serviceName[0]?.value ?? service.serviceTypeIdentifier;
+          throw new Error(
+            `Service '${serviceName}' certificate: ${role.error ?? "the service certificate role is incompatible with this profile."}`,
+          );
+        }
       }
       if (
         profile.requiresServiceSupplyPoint &&

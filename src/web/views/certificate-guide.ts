@@ -129,6 +129,7 @@ function rejectionRows(): string {
 /** The guide's sections, in page order; the contents bar lists the same. */
 const GUIDE_SECTIONS = [
   { id: "what-for", title: "What the certificate is for" },
+  { id: "roles", title: "PID and Wallet certificate roles" },
   { id: "ca-certificates", title: "WRPAC and WRPRC Provider CA certificates" },
   { id: "objects", title: "Which object do you have?" },
   { id: "self-signed", title: "Complete self-signed test workflow" },
@@ -195,10 +196,64 @@ certification path. A <strong>self-signed</strong> certificate is accepted when
 the applicable profile permits it, and a <strong>CA-issued</strong> certificate
 is equally accepted. WRPAC and WRPRC submissions have the additional
 CA-certificate requirements described below.</p>
+<p>The certificate uploaded here is the <strong>service certificate</strong>.
+It is not the <strong>list's signing certificate</strong>: that one signs the
+published artifact and is configured separately for the list. Supplying a
+service certificate does not make it the list signer, and a certificate does
+not become acceptable merely because it parses.</p>
 <p>The certificate subject must identify the provider. Set the organisation
 (<code>O</code>) to <strong>exactly</strong> the Trusted Entity Name you enter
 during onboarding — the <em>Entity Name</em> field — or the submission is
 rejected.</p>`,
+  )}${section(
+    "roles",
+    `
+<p>PID Providers (Annex D) and Wallet Providers (Annex E) use the service
+certificate for different roles. The Publisher checks the locally decidable
+part of each role and states when its evidence is inconclusive.</p>
+<table class="kv-table">
+  <tbody>
+    <tr>
+      <th>PID Provider<br>(Annex D)</th>
+      <td><strong>Expected:</strong> a direct PID signature or seal
+      certificate whose KeyUsage includes <code>digitalSignature</code> or
+      <code>nonRepudiation</code>.<br>
+      <strong>Accepted as inconclusive:</strong> an issuing CA with
+      <code>keyCertSign</code> and <code>BasicConstraints CA:TRUE</code> is a
+      possible certification path, but it is not accepted as the direct signing
+      certificate. The submission is accepted with a warning rather than failed.
+      A missing KeyUsage extension is also inconclusive.<br>
+      <strong>Rejected:</strong> KeyUsage that contains none of the accepted
+      usages, or <code>keyCertSign</code> without
+      <code>BasicConstraints CA:TRUE</code>.</td>
+    </tr>
+    <tr>
+      <th>Wallet Provider<br>(Annex E)</th>
+      <td><strong>Expected:</strong> a direct component-authentication
+      certificate whose KeyUsage includes <code>digitalSignature</code> or
+      <code>nonRepudiation</code>, <em>or</em> an issuing CA with
+      <code>keyCertSign</code> and <code>BasicConstraints CA:TRUE</code> that
+      validates component certificates.<br>
+      <strong>Accepted as inconclusive:</strong> a missing KeyUsage extension,
+      reported as a warning rather than failed.<br>
+      <strong>Rejected:</strong> KeyUsage that contains none of
+      <code>digitalSignature</code>, <code>nonRepudiation</code> or
+      <code>keyCertSign</code>, or <code>keyCertSign</code> without
+      <code>BasicConstraints CA:TRUE</code>.</td>
+    </tr>
+  </tbody>
+</table>
+<p><strong>Basis.</strong> ETSI TS 119 602 Table D.3 and Table E.3 state the
+certificate role but prescribe no KeyUsage bits. The mapping above is this
+Publisher's local policy, aligned with the Trust Inspector decision in commit
+<code>53c973a</code>; the Inspector issue was still open upstream when this page
+was written. The Publisher does not build a certification path, check
+revocation, decide who owns the certificate, or treat a role result as
+list-signing validity. A CA certificate in a PID service is not repaired or
+promoted to a direct signer: the audit command reports it as inconclusive
+evidence and the repair plan asks for the direct signing certificate when one
+exists.</p>`,
+    true,
   )}${section(
     "ca-certificates",
     `

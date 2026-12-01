@@ -134,6 +134,7 @@ trusted-list-publisher validate — validate authoring input and ETSI structure
 trusted-list-publisher sign     — sign a compiled LoTE
 trusted-list-publisher verify   — verify a signed LoTE
 trusted-list-publisher publish  — verify + store signed LoTE immutably
+trusted-list-publisher audit-certificate-roles — read-only PID/Wallet service-certificate role audit with dry-run remediation
 trusted-list-publisher serve    — start read-only publication web server
 ```
 

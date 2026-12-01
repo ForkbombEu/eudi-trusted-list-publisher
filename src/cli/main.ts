@@ -27,6 +27,10 @@ import { PublicationStore } from "../core/publication/store.js";
 import type { AuthoringInput } from "../core/model/authoring.js";
 import type { LoTEDocument } from "../core/model/types.js";
 import { DEFAULT_INSPECTOR_BASE_URL } from "../core/inspector/inspector.js";
+import {
+  auditCertificateRoles,
+  renderCertificateRoleAudit,
+} from "../core/authoring/certificate-role-audit.js";
 import { PUBLISHER_VERSION } from "../core/version.js";
 
 const ASCII_ART = `
@@ -389,6 +393,41 @@ program
           message: e.message,
         });
       }
+      exitWithDiagnostic(1, {
+        status: "error",
+        message: e instanceof Error ? e.message : "Unknown error",
+      });
+    }
+  });
+
+program
+  .command("audit-certificate-roles")
+  .description(
+    "Read-only audit of stored PID and Wallet service-certificate roles, with a dry-run remediation plan. Never edits records, publications, sequence numbers or signatures.",
+  )
+  .option(
+    "--authoring-dir <path>",
+    "Authoring store directory",
+    process.env["AUTHORING_DIR"] ?? "./authoring",
+  )
+  .option(
+    "--publication-dir <path>",
+    "Publication root directory, read only to find the current sequence",
+    process.env["TLP_PUBLICATION_DIR"] ?? "./publications",
+  )
+  .option("--json", "Print the audit report as JSON")
+  .action((options) => {
+    try {
+      const report = auditCertificateRoles({
+        authoringDir: String(options.authoringDir),
+        publicationDir: String(options.publicationDir),
+      });
+      process.stdout.write(
+        options.json
+          ? `${JSON.stringify(report, null, 2)}\n`
+          : renderCertificateRoleAudit(report),
+      );
+    } catch (e) {
       exitWithDiagnostic(1, {
         status: "error",
         message: e instanceof Error ? e.message : "Unknown error",

@@ -369,6 +369,78 @@ B. This implementation uses the existing explicit authoring fields for the
 Annex D service semantics and requires a responsible Member State on PID
 applications; that latter form field is a project-local authoring choice.
 
+## PID and Wallet service-certificate roles (Annex D and Annex E)
+
+This section records the decision this publisher applies at onboarding and at
+compilation for the service certificate of a PID Provider (Annex D) and a
+Wallet Provider (Annex E).
+
+**Normative text.** Table D.3 (Service digital identity) requires one or more
+X.509 certificates "that can be used to verify the signature or seal created by
+the provider of person identification data on the person identification data it
+provides". Table E.3 requires certificates "that can be used to authenticate and
+validate the components of the wallet unit the wallet provider provides under
+the wallet solution identified through the ServiceName component". Clause 6.6.3
+then requires the component to contain at least an `X509Certificate` or an
+`X509SKI`. Neither table prescribes a KeyUsage combination, a certificate-policy
+OID, a PKIX certification path, or whether the listed certificate is the direct
+signer.
+
+**Source decision.** The role mapping below is the decision recorded by the
+Trust Inspector in commit `53c973a` (Inspector STANDARDS.md, "Annex D and Annex
+E service certificate roles", and its `ts119602Profiles` tests). The Inspector
+issue was still open upstream when this section was written; this publisher
+cites the documented decision rather than claiming the upstream issue is
+closed. `src/core/authoring/service-certificate-role.ts` is the single
+implementation, used by the onboarding parser and by `compileForProfile()`.
+
+**Local policy, not ETSI KeyUsage.** The table's role text is normative. The
+mapping from that role to KeyUsage bits is **local Publisher policy**, adopted
+to make the locally decidable part explicit. It adds no ETSI requirement, and a
+missing KeyUsage is never presented as proof of unsuitability.
+
+| Profile       | Observed certificate evidence                                                                    | Role conclusion                                  | Publisher action                                                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| PID (Annex D) | KeyUsage includes `digitalSignature` and/or `nonRepudiation`                                     | Compatible direct PID signature/seal certificate | Accept.                                                                                                                                 |
+| PID (Annex D) | KeyUsage includes `keyCertSign` and BasicConstraints is `CA:TRUE`                                | Possible certification path; insufficient evidence | Accept with a warning. The certificate is not treated as a direct signer, but the submission is not failed: the Inspector reports this as inconclusive. |
+| PID (Annex D) | KeyUsage includes `keyCertSign` but BasicConstraints is not `CA:TRUE`                            | Incompatible                                     | Block with a field error naming `keyCertSign` and the CA flag.                                                                          |
+| PID (Annex D) | KeyUsage is present but contains none of `digitalSignature`, `nonRepudiation`, `keyCertSign`     | Incompatible                                     | Block with a field error naming the observed usages and the expected direct role.                                                       |
+| PID (Annex D) | No KeyUsage extension                                                                             | Insufficient evidence                            | Accept with a warning. RFC 5280 imposes no restriction when KeyUsage is absent, so this is not a local failure.                          |
+| Wallet (Annex E) | KeyUsage includes `digitalSignature` and/or `nonRepudiation`                                  | Compatible direct component-authentication certificate | Accept.                                                                                                                            |
+| Wallet (Annex E) | KeyUsage includes `keyCertSign` and BasicConstraints is `CA:TRUE`                             | Compatible issuing CA for component certificates | Accept. Annex E says "authenticate and validate", not only "directly sign".                                                             |
+| Wallet (Annex E) | KeyUsage includes `keyCertSign` but BasicConstraints is not `CA:TRUE`                         | Incompatible                                     | Block with a field error naming `keyCertSign` and the CA flag.                                                                          |
+| Wallet (Annex E) | KeyUsage is present but contains none of `digitalSignature`, `nonRepudiation`, `keyCertSign`  | Incompatible                                     | Block with a field error naming the observed usages and the accepted wallet roles.                                                      |
+| Wallet (Annex E) | No KeyUsage extension                                                                           | Insufficient evidence                            | Accept with a warning.                                                                                                                  |
+
+**What is blocked locally.** Only the two locally decidable incompatibilities —
+KeyUsage that asserts none of the accepted usages, or `keyCertSign` without
+`BasicConstraints CA:TRUE` — are blocking. The Publisher deliberately does **not**
+block a keyCertSign + CA certificate in a PID service, nor a certificate whose
+KeyUsage is absent, because the Trust Inspector reports those as inconclusive
+rather than as violations. Blocking them locally would manufacture a stricter
+rule than the source decision and would force agreement with the Inspector
+instead of preserving the distinction between a failure and insufficient
+evidence. Inconclusive evidence is surfaced as a submission warning and in the
+read-only audit below.
+
+**What this does not decide.** No outcome above asserts list-signing validity,
+PKIX trust, certification-path validity, revocation status, signer
+authorisation, approved-wallet status, certificate ownership, or private-key
+possession. The list's own signing certificate is a separate object configured
+for the list; it is never taken from the service-certificate field merely
+because that certificate parses. Annex F/G/H/I certificate behaviour is
+unchanged.
+
+**Existing records and repair.** The read-only command
+`trusted-list-publisher audit-certificate-roles` (also available as the
+`auditCertificateRoles()` core function) scans the authoring store for stored
+PID and Wallet applications. It lists each non-compatible service path with the
+certificate SHA-256 fingerprint, subject, CA flag, observed KeyUsage and role
+outcome, and prints a dry-run remediation plan. The plan names the next
+monotonically increasing sequence number and a fresh signature but performs no
+publication. Historical versions and their sequence numbers are immutable and
+are never rewritten by the audit.
+
 ## WRPAC Provider Profile (Annex F)
 
 Wallet-Relying-Party Access Certificate Providers. Constants in
@@ -615,9 +687,10 @@ schema listed above), the two profile constant modules and a published artefact.
   Annex F/G profiles all require an X.509 service digital identity; Annex H
   makes it optional. Annex D/E and Annex H do not require the submitted
   certificate to be a CA certificate. Annex F/G apply the WRPAC/WRPRC
-  CA-certificate checks above. The publisher does not build or verify a
-  certification path; where a profile permits self-signing, a self-signed
-  certificate remains acceptable.
+  CA-certificate checks above; Annex D/E additionally apply the local
+  certificate-role mapping in "PID and Wallet service-certificate roles" above.
+  The publisher does not build or verify a certification path; where a profile
+  permits self-signing, a self-signed certificate remains acceptable.
 - No clause fixes the certificate subject. Requiring the subject `O` to equal the
   Trusted Entity Name (`TEName`) is a **project-local authoring rule** that keeps
   the published identity attributable to the listed entity; it is not an ETSI
@@ -660,6 +733,7 @@ six implemented profiles.
 | clause 6.6.3 `X509Certificates[].val` strict Base64 DER                                                                                                | `buildAuthoringEntity()`                                                                                                                       |
 | clause 6.6.9 extension containers state criticality (`Critical`)                                                                                       | `compileForProfile()`                                                                                                                          |
 | Service certificate subject `O` = Trusted Entity Name, wherever a certificate is supplied                                                              | `checkCertificateSubjectOrganisation()` in the submission parser                                                                               |
+| Annex D/E service-certificate role: reject only locally decidable KeyUsage incompatibilities; warn on a possible CA path and absent KeyUsage                | `assessServiceCertificatesRole()` in the submission parser and `compileForProfile()`; local policy for Table D.3/E.3, not an ETSI KeyUsage rule    |
 | JAdES Baseline B `iat` integer NumericDate in the protected header                                                                                     | `src/core/signing/signing.ts`                                                                                                                  |
 | `NextUpdate` at most six months after the issue time                                                                                                   | UTC month arithmetic in `createTrustedList()`; the application path uses 180 days                                                              |
 

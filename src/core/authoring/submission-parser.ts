@@ -21,6 +21,7 @@ import {
   classifyCertificateInput,
   splitPemCertificates,
 } from "./certificate-input.js";
+import { assessServiceCertificatesRole } from "./service-certificate-role.js";
 import { isLegalBasisReference } from "../model/lexical.js";
 import { X509Certificate } from "node:crypto";
 
@@ -38,6 +39,13 @@ export interface SubmissionFailure {
 export interface SubmissionSuccess<F extends EnabledProfileFamily> {
   valid: true;
   errors: [];
+  /**
+   * Non-blocking findings. The certificate-role evidence for a PID or Wallet
+   * service can be insufficient without being an incompatibility, so the
+   * submission is accepted and the caveat is carried here rather than turned
+   * into a failure.
+   */
+  warnings: SubmissionFieldError[];
   applicantData: ApplicantDataByFamily[F];
   preservedFields: SubmissionFields;
 }
@@ -100,6 +108,7 @@ export function parseAndValidateSubmission<
   const registrars = resolved === "registrars";
 
   const errors: SubmissionFieldError[] = [];
+  const warnings: SubmissionFieldError[] = [];
   const preservedFields: SubmissionFields = {};
   const allowed = new Set<string>([
     "targetListKey",
@@ -305,6 +314,30 @@ export function parseAndValidateSubmission<
           }
         }
       }
+      /*
+        Annex D/E certificate roles are local policy, and only locally decidable
+        incompatibilities block here. A possible certification path or absent
+        KeyUsage is insufficient evidence: the submission is accepted with a
+        warning, because refusing it would turn the Inspector's inconclusive
+        result into a local failure solely to force agreement.
+      */
+      const certificateField = `${prefix}certificatePem`;
+      const certificateAlreadyRejected = errors.some(
+        (error) => error.field === certificateField,
+      );
+      if (!certificateAlreadyRejected) {
+        const roleAssessment = assessServiceCertificatesRole(resolved, parsed);
+        if (roleAssessment?.outcome === "incompatible" && roleAssessment.error)
+          addError(certificateField, roleAssessment.error);
+        else if (
+          roleAssessment?.outcome === "insufficient_evidence" &&
+          roleAssessment.warning
+        )
+          warnings.push({
+            field: certificateField,
+            message: roleAssessment.warning,
+          });
+      }
       if (resolved === "pub-eaa-providers") {
         const inconsistent = checkCertificateSetConsistency(parsed);
         if (inconsistent) addError(`${prefix}certificatePem`, inconsistent);
@@ -390,6 +423,7 @@ export function parseAndValidateSubmission<
     return {
       valid: true,
       errors: [],
+      warnings,
       applicantData: pubEaaData as ApplicantDataByFamily[F],
       preservedFields,
     };
@@ -404,6 +438,7 @@ export function parseAndValidateSubmission<
     return {
       valid: true,
       errors: [],
+      warnings,
       applicantData: registrarData as ApplicantDataByFamily[F],
       preservedFields,
     };
@@ -418,6 +453,7 @@ export function parseAndValidateSubmission<
     return {
       valid: true,
       errors: [],
+      warnings,
       applicantData: relyingPartyData as ApplicantDataByFamily[F],
       preservedFields,
     };
@@ -430,6 +466,7 @@ export function parseAndValidateSubmission<
     return {
       valid: true,
       errors: [],
+      warnings,
       applicantData: supervisedData as ApplicantDataByFamily[F],
       preservedFields,
     };
@@ -437,6 +474,7 @@ export function parseAndValidateSubmission<
   return {
     valid: true,
     errors: [],
+    warnings,
     applicantData: common as ApplicantDataByFamily[F],
     preservedFields,
   };
