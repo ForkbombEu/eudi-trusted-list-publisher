@@ -1441,9 +1441,13 @@ it. Flow-card icons are inline Lucide SVGs at 1.5px stroke, in
 **Only the Catalogue uses all five hero parts.** It is the tool's one landing
 page: two actions, a meta line (licence, the release version from
 `src/core/version.ts`, and the newest issue date in `DD/MM/YYYY`), three flow
-cards and a four-fact strip. Its main action is **Start an application** when the
-data-collection GUI is enabled and **Browse the lists** (to the `#lists` section)
-when it is not, so the hero never links to a route that is not served.
+cards and a four-fact strip. Each flow card takes a different brand role tint
+(`.hero-flow-wallet`, `-issuer`, `-verifier`), so the input, the signing and
+the output read as distinct steps; the tints are the role tokens of
+`brand/style.css`, never new colours. Its main action is **Start an
+application** when the data-collection GUI is enabled and **Browse the lists**
+(to the `#lists` section) when it is not, so the hero never links to a route
+that is not served.
 
 **Every other page is operational: the intro, and actions where the page has a
 next step.** No meta line, flow cards, fact strip or chips appear in its hero.

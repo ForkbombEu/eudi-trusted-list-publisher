@@ -13,6 +13,11 @@ export interface HeroFlowStep {
   title: string;
   /** Formats, protocols or standards, joined by ` · `. */
   detail: string;
+  /**
+   * Tints the icon tile and the detail line in a brand role's colours
+   * (DESIGN.md §8); without one they are lavender and indigo.
+   */
+  role?: "wallet" | "issuer" | "verifier" | "credential";
 }
 
 /** One column of the fact strip. */
@@ -64,7 +69,7 @@ export function pageHero(hero: PageHero): string {
       <ol class="hero-flow" aria-label="How it works">${hero.flow
         .map(
           (step) => `
-        <li>
+        <li${step.role ? ` class="hero-flow-${step.role}"` : ""}>
           <span class="hero-flow-icon" aria-hidden="true">${step.icon}</span>
           <div>
             <p class="hero-flow-title">${step.title}</p>
