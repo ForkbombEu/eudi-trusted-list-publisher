@@ -99,14 +99,19 @@ API. It verifies signatures cryptographically but **evaluates no signer trust**:
 
 Open `/` for the public catalogue, `/onboarding` to submit a provider to a
 compatible list, and `/admin` for authenticated review, publication, settings
-and list creation. In the Catalogue's **Trusted List Family** column, an XML
-list accepting both EAA and QEAA displays both family chips with a small gap.
-The **Trusted List** column names the list as plain monospace text in its
-family's colour, so only the family column carries a filled chip.
-List pages use the list key as their title and show only tags beneath it: family
-or accepted-profile tags, the ETSI standard and the artifact format. Version
-pages use `<list-key> - Version <n>` and keep the same tags; XML histories run
-from sequence 1 upward.
+and list creation. The Catalogue's header says what the publisher does — its
+inputs, signatures and outputs, the standards, formats and interfaces — and
+offers **Start an application** (with the GUI enabled) and **Read the API
+docs**. In the Catalogue's **Trusted List Family** column, an XML list accepting
+both EAA and QEAA displays both family chips with a small gap. The **Trusted
+List** column names the list as plain text in its family's colour, so only the
+family column carries a filled chip.
+List pages use the list key as their title and state, in the header's fact
+strip, the family or accepted profiles, the ETSI standard and the artifact
+format; the versions table follows. Version pages use `<list-key> - Version <n>`
+and carry the same facts; XML histories run from sequence 1 upward. The
+**Certificate creation** guide (footer, Resources) has a contents bar linking
+each topic.
 
 For a TS 119 612 XML list, choose **Create XML Trusted List** in administration.
 The first **List** panel selects EAA, QEAA or both and asks for the Trusted List

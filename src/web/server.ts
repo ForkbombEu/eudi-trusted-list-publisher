@@ -35,7 +35,13 @@ import {
   CERTIFICATE_GUIDE_PATH,
   CERTIFICATE_GUIDE_TITLE,
 } from "./views/certificate-guide.js";
-import { pageHero, pageSection, panelHead } from "./views/layout.js";
+import { countChip, pageHero, pageSection, panelHead } from "./views/layout.js";
+import {
+  ICON_CLIPBOARD_LIST,
+  ICON_LIST_CHECKS,
+  ICON_SIGNATURE,
+} from "./views/icons.js";
+import { PUBLISHER_VERSION } from "../core/version.js";
 import {
   brokenBadge,
   brokenColumnHtml,
@@ -78,7 +84,7 @@ import {
   trustedListVersionHtml,
 } from "./views/tsl612-admin.js";
 import { createTrustedListFormHtml } from "./views/tsl612-list-creation.js";
-import { familyChip, listChip } from "./views/colors.js";
+import { listChip, listFacts } from "./views/colors.js";
 import { parseInspectorEvaluation as parseTslInspector } from "./views/inspector-panel.js";
 
 const MIME: Record<string, string> = {
@@ -98,14 +104,6 @@ const MIME: Record<string, string> = {
 
 const DEFAULT_MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ADMIN_COOKIE = "tlp_admin_token";
-
-function jsonListSubtitle(family: string | undefined): string {
-  return `<div class="chip-group">${family ? familyChip(family) : ""}<span class="chip chip-standard">ETSI TS 119 602</span><span class="chip chip-format">JSON / JAdES-B-B</span></div>`;
-}
-
-function xmlListSubtitle(profiles: readonly string[]): string {
-  return `<div class="chip-group">${profiles.map((profile) => familyChip(profile)).join("")}<span class="chip chip-standard">ETSI TS 119 612</span><span class="chip chip-format">XML / XAdES-B-B</span></div>`;
-}
 
 type OnboardingViews = typeof import("./views/onboarding.js");
 type OnboardingFormRenderer = (
@@ -1325,15 +1323,18 @@ export function createWebServer(config: ServerConfig) {
       : [];
     const body = `${pageHero({
       title: `${escapeHtml(listKey)}${listDefects.length > 0 ? ` ${brokenBadge()}` : ""}`,
-      meta: xmlListSubtitle(acceptedProfiles),
+      facts: listFacts("TS 119 612", acceptedProfiles),
     })}
-${pageSection(`
 ${brokenListSectionHtml(listDefects, "TS 119 612")}
+${pageSection(
+  `
 <div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
 <table class="catalogue-table">
   <thead><tr><th>Sequence</th><th>Issue Date</th><th>Next Update</th><th>Signature</th><th>Open</th></tr></thead>
   <tbody>${rows}</tbody>
-</table>`)}`;
+</table>`,
+  { intro: { title: "Versions", aside: countChip(versions.length) } },
+)}`;
     sendHtml(res, 200, page(listKey, body));
   }
 
@@ -1381,7 +1382,7 @@ ${brokenListSectionHtml(listDefects, "TS 119 612")}
           evaluation?.summary ?? null,
           latest === sequenceNumber,
           trustedListStore.readFixtureMetadata(listKey, sequenceNumber),
-          xmlListSubtitle(acceptedProfiles),
+          listFacts("TS 119 612", acceptedProfiles),
           providers,
         ),
       ),
@@ -1466,15 +1467,17 @@ ${brokenListSectionHtml(listDefects, "TS 119 612")}
         title: "API Documentation",
         description: `<p>Wallet Provider and PID Provider LoTE API &mdash; a read-only HTTP API
 over the published Lists of Trusted Entities.</p>`,
+        actions: `<a class="btn btn-lg btn-on-primary" href="/docs/reference">Open reference in a new page</a>
+<a class="btn btn-lg btn-outline-on-primary" href="/openapi.yaml">Download /openapi.yaml</a>`,
       })}
-${pageSection(`
+${pageSection(
+  `
 <div class="card api-docs">
   <iframe class="api-docs-frame" src="/docs/reference" title="API reference"
     loading="lazy"></iframe>
-</div>
-
-<p><a class="btn btn-outline btn-md" href="/openapi.yaml">Download /openapi.yaml</a>
-<a class="btn btn-outline btn-md" href="/docs/reference">Open reference in a new page</a></p>`)}`,
+</div>`,
+  { intro: { title: "Reference" } },
+)}`,
     );
     sendHtml(res, 200, html);
   }
@@ -1484,7 +1487,14 @@ ${pageSection(`
    * GUI is enabled, because the footer Resources column is always rendered.
    */
   function serveCertificateGuide(res: ServerResponse, requestId: string): void {
-    sendHtml(res, 200, page(CERTIFICATE_GUIDE_TITLE, certificateGuideHtml()));
+    sendHtml(
+      res,
+      200,
+      page(
+        CERTIFICATE_GUIDE_TITLE,
+        certificateGuideHtml({ onboardingEnabled: guiEnabled }),
+      ),
+    );
     logRequest("GET", CERTIFICATE_GUIDE_PATH, res.statusCode, requestId);
   }
 
@@ -1552,14 +1562,59 @@ ${pageSection(`
     return links.join(" ");
   }
 
+  /**
+   * The Catalogue is the tool's home page, so its hero carries all five parts
+   * (DESIGN.md §8): what the publisher does, how, and what to do next.
+   */
+  function catalogueHero(lastIssueDate: string | undefined): string {
+    /* Issue dates are ISO 8601; the brand shows dates as DD/MM/YYYY. */
+    const [year, month, day] = (lastIssueDate ?? "").slice(0, 10).split("-");
+    const lastIssue =
+      year && month && day
+        ? ` · Last issued <span class="data">${escapeHtml(`${day}/${month}/${year}`)}</span>`
+        : "";
+    return pageHero({
+      title: "Published Lists",
+      description: `<p>Browse here EUDI Trusted lists. For testing and debugging
+purposes only.</p>`,
+      actions: guiEnabled
+        ? `<a class="btn btn-lg btn-on-primary" href="/onboarding">Start an application</a>
+<a class="btn btn-lg btn-outline-on-primary" href="/docs">Read the API docs</a>`
+        : `<a class="btn btn-lg btn-on-primary" href="#lists">Browse the lists</a>
+<a class="btn btn-lg btn-outline-on-primary" href="/docs">Read the API docs</a>`,
+      meta: `Open source · Apache-2.0 · <span class="data">v${PUBLISHER_VERSION}</span>${lastIssue}`,
+      flow: [
+        {
+          icon: ICON_CLIPBOARD_LIST,
+          title: "Trusted entities",
+          detail: "Onboarding applications · signing configuration",
+        },
+        {
+          icon: ICON_SIGNATURE,
+          title: "Signed lists",
+          detail: "JSON / JAdES-B-B · XML / XAdES-B-B",
+        },
+        {
+          icon: ICON_LIST_CHECKS,
+          title: "Immutable versions",
+          detail: "SHA-256 digests · Trust Inspector reports",
+        },
+      ],
+      facts: [
+        { term: "Standards", detail: "ETSI TS 119 602 · TS 119 612" },
+        { term: "Formats", detail: "JSON / JAdES-B-B · XML / XAdES-B-B" },
+        { term: "Interfaces", detail: "Web · REST API · CLI" },
+        { term: "Signer trust", detail: "Not evaluated" },
+      ],
+    });
+  }
+
   async function serveCatalogue(
     res: ServerResponse,
     s: PublicationStore,
   ): Promise<void> {
     try {
       const { listPlainName, familyChip } = await import("./views/colors.js");
-      const intro = `<p>Browse here EUDI Trusted lists. For testing
-        and debugging purposes only.</p>`;
 
       const keys = s.listKeys();
       if (keys.length === 0) {
@@ -1568,14 +1623,22 @@ ${pageSection(`
           200,
           page(
             "Catalogue",
-            `${pageHero({ title: "Published Lists", description: intro })}
-${pageSection(`<div class="card"><p>No lists have been published yet.</p></div>`)}`,
+            `${catalogueHero(undefined)}
+${pageSection(
+  `<div class="card"><p>No lists have been published yet.</p></div>`,
+  {
+    id: "lists",
+    intro: { title: "Trusted Lists", aside: countChip(0) },
+  },
+)}`,
           ),
         );
         return;
       }
 
       let rows = "";
+      let listCount = 0;
+      let lastIssueDate: string | undefined;
       for (const key of keys) {
         /*
           An XML Trusted List has no JSON index. It is rendered from its own
@@ -1587,6 +1650,10 @@ ${pageSection(`<div class="card"><p>No lists have been published yet.</p></div>`
           const versions = await publicationReader.versions(key);
           const newest = versions[versions.length - 1];
           if (!summary || !newest) continue;
+          listCount++;
+          if (!lastIssueDate || newest.issueDate > lastIssueDate) {
+            lastIssueDate = newest.issueDate;
+          }
           const catalogueFamilies = [
             ...new Set(
               summary.allowedServiceProfiles?.length
@@ -1617,6 +1684,10 @@ ${pageSection(`<div class="card"><p>No lists have been published yet.</p></div>`
         if (!index) continue;
         const latest = index.versions[index.versions.length - 1];
         if (!latest) continue;
+        listCount++;
+        if (!lastIssueDate || latest.issueDate > lastIssueDate) {
+          lastIssueDate = latest.issueDate;
+        }
         const family = signingConfig
           ? findSigningConfig(signingConfig, key)?.family
           : undefined;
@@ -1647,8 +1718,9 @@ ${pageSection(`<div class="card"><p>No lists have been published yet.</p></div>`
         200,
         page(
           "Catalogue",
-          `${pageHero({ title: "Published Lists", description: intro })}
-${pageSection(`
+          `${catalogueHero(lastIssueDate)}
+${pageSection(
+  `
 <div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
 <table class="catalogue-table">
 <thead><tr><th>Trusted List</th><th>Trusted List Family</th><th>Latest Seq</th><th>Issue Date</th><th>Next Update</th><th>Signature</th><th>Trust</th><th>Broken</th><th>Open</th></tr></thead>
@@ -1661,7 +1733,12 @@ ${pageSection(`
       if (!popover.contains(event.target)) popover.removeAttribute("open");
     });
   });
-</script>`)}`,
+</script>`,
+  {
+    id: "lists",
+    intro: { title: "Trusted Lists", aside: countChip(listCount) },
+  },
+)}`,
         ),
       );
     } catch {
@@ -1709,15 +1786,18 @@ ${pageSection(`
             title: `${escapeHtml(listKey)}${
               listDefects.length > 0 ? ` ${brokenBadge()}` : ""
             }`,
-            meta: jsonListSubtitle(family),
+            facts: listFacts("TS 119 602", family ? [family] : []),
           })}
-${pageSection(`
 ${brokenListSectionHtml(listDefects)}
+${pageSection(
+  `
 <div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
 <table class="catalogue-table">
 <thead><tr><th>Sequence</th><th>Issue Date</th><th>Next Update</th><th>Signature</th><th>Open</th></tr></thead>
 <tbody>${rows}</tbody>
-</table>`)}`,
+</table>`,
+  { intro: { title: "Versions", aside: countChip(index.versions.length) } },
+)}`,
         ),
       );
     } catch {
@@ -1778,7 +1858,7 @@ ${brokenListSectionHtml(listDefects)}
           `${listKey} - Version ${sequence}`,
           `${pageHero({
             title: `${escapeHtml(listKey)} - Version ${sequence}`,
-            meta: jsonListSubtitle(family),
+            facts: listFacts("TS 119 602", family ? [family] : []),
           })}
 ${pageSection(`
 ${fixturePanelHtml(s.readFixtureMetadata(listKey, sequence))}
@@ -3029,13 +3109,17 @@ ${pageSection(`
           "Intentionally broken Trusted List created",
           `${pageHero({
             title: "Intentionally broken Trusted List created",
-            meta: `${listChip(result.listKey)} <span class="chip chip-standard">ETSI TS 119 612</span> <span class="chip chip-format">XML / XAdES-B-B</span>`,
+            actions: `<a class="btn btn-lg btn-on-primary" href="/lists/${encodeURIComponent(result.listKey)}">Open the Trusted List</a>
+<a class="btn btn-lg btn-outline-on-primary" href="/api/v1/lists/${encodeURIComponent(result.listKey)}/versions/${result.sequenceNumber}/trusted-list.xml">Download the XML</a>`,
+            facts: [
+              { term: "Trusted List", detail: listChip(result.listKey) },
+              ...listFacts("TS 119 612"),
+            ],
           })}
-${pageSection(`
 ${brokenListSectionHtml(result.fixture.selectedDefects, "TS 119 612")}
-${fixturePanelHtml(JSON.stringify(result.fixture))}
-<p><a class="btn btn-primary btn-md" href="/lists/${encodeURIComponent(result.listKey)}">Open the Trusted List</a>
-<a class="btn btn-outline btn-md" href="/api/v1/lists/${encodeURIComponent(result.listKey)}/versions/${result.sequenceNumber}/trusted-list.xml">Download the XML</a></p>`)}`,
+${pageSection(fixturePanelHtml(JSON.stringify(result.fixture)), {
+  intro: { title: "Fixture evidence" },
+})}`,
         ),
       );
       logRequest("POST", "/admin/trusted-lists/create", 200, requestId);

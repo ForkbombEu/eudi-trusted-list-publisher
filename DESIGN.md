@@ -1423,10 +1423,47 @@ resolves to `/assets/fonts/…`. The favicon is `credimi_logo.svg`, served at
 Every page is rendered by `htmlPage()`: the Credimi Extras top strip, the
 topbar, a `<main>` holding the page body, and the footer. A page body is the
 hero band followed by one or more page sections, built with the helpers in
-`src/web/views/layout.ts` — `pageHero()` for the title, description, meta line
-and actions; `pageSection()` for content; `panelHead()` for a card's own title
-row. The hero band never touches the footer: even an error page has a section
-after it.
+`src/web/views/layout.ts`:
+
+- `pageHero()` renders the five hero parts of [§8](#page-chrome-pattern) in
+  order — intro, action row, meta line, flow cards, fact strip — each optional;
+- `pageSection()` renders a section, opened by a section intro when given one
+  (title, optional count chip, optional description), targetable when given an
+  id, and with a `#` heading anchor on long pages only;
+- `pageToc()` and `ctaBand()` render a long page's contents bar and closing call
+  to action ([§12](#long-page));
+- `panelHead()` renders a card's own title row.
+
+The hero band never touches the footer: even an error page has a section after
+it. Flow-card icons are inline Lucide SVGs at 1.5px stroke, in
+`src/web/views/icons.ts`, so no page makes a third-party request.
+
+**Landing pages use all five hero parts.** The Catalogue (the home page) and the
+onboarding page each carry two actions, a meta line (licence, the release
+version from `src/core/version.ts`, and on the Catalogue the newest issue date
+in `DD/MM/YYYY`), three flow cards and a four-fact strip. The Catalogue's main
+action is **Start an application** when the data-collection GUI is enabled and
+**Browse the lists** (to the `#lists` section) when it is not, so the hero never
+links to a route that is not served.
+
+**List, version and XML form pages state their family, standard and format in
+the fact strip** — `listFacts()` in `colors.ts` — rather than in the meta line,
+which is reserved for licence, version and dates. A page whose result has a
+next step adds hero actions: the API documentation (open the reference,
+download `openapi.yaml`) and the intentionally broken list confirmation (open
+the list, download the XML).
+
+**Sections that hold one distinct group open with a section intro**: the
+Catalogue's Trusted Lists and the list pages' Versions, each with a count chip;
+the broken-list explanation ("What is broken in this list") and the broken
+list confirmation's fixture evidence; the onboarding families; the
+administration groups, configured lists and applications.
+
+**The Certificate creation guide is a long page** ([§12](#long-page)): a
+contents bar, one anchored section per topic with its prose in `.prose`, and a
+closing white call to action that repeats the hero's two actions — **Create a
+test certificate**, then **Start an application** with the GUI enabled or
+**Read the API docs** without it.
 
 The footer closes with the two sub-bars of [§8](#8-layout--grid): the ForkBomb
 attribution, then the Credimi Extras strip. The publisher's own trust statement
@@ -1441,6 +1478,12 @@ rather than in a third bar.
   The groups are long and repeated across eight families; a card per group is
   how a reviewer finds the group a validation error points at. This is the one
   departure from "forms sit directly on the section" in [§8](#8-layout--grid).
+- **A page whose one section is the form or record its hero names opens that
+  section directly**, without a section intro: the provider and XML forms, the
+  creation forms, the application review pages, the version pages, settings,
+  signing configuration, sign-in and error pages. Each of its groups is already
+  a card with a panel head, and an intro repeating the hero title would say
+  nothing.
 - **Notices keep their classes.** `notice`, `trust-notice`, `success-msg`,
   `warn-msg` and `error-msg` render the [§11](#11-components) alert look —
   1px border and text in the variant colour, 60% white, `--radius-md`, 17px
@@ -1602,11 +1645,11 @@ The onboarding introduction is short and uses the full content width
 button rather than a bare multiplication sign.
 
 The guide is a page of its own in the footer **Resources** column, above
-Repository. It uses the existing shell, `card`, `kv-table`, `notice-warning` and
-`pre` styles and introduces no new CSS: the OpenSSL commands are the substance of
-the page, so they are shown verbatim in preformatted blocks and everything else
-is prose around them. Its rejection table is rendered from the parser's own
-message constants, so the page and the form always say the same thing.
+Repository. It is the application's one long page (see Page layout above): the
+OpenSSL commands are the substance of the page, so they are shown verbatim in
+preformatted blocks and everything else is prose around them. Its rejection
+table is rendered from the parser's own message constants, so the page and the
+form always say the same thing.
 
 ### Phase 9 Pub-EAA
 
@@ -1644,12 +1687,12 @@ error: a withdrawn notification is a normal end state, not a failure.
 
 ### Phase 10 EAA and QEAA
 
-The product now shows two standards. Every list and version page places its
-family/profile chips, standard and artifact-format chips directly below its
-key-first title, with no textual prefix. XML uses `ETSI TS 119 612` and
+The product now shows two standards. Every list and version page states its
+family/profile chips, standard and artifact-format chips in its hero fact
+strip, under its key-first title. XML uses `ETSI TS 119 612` and
 `XML / XAdES-B-B`; JSON uses `ETSI TS 119 602` and `JSON / JAdES-B-B`. The
-catalogue module decides both; no page infers a format from a family name, which
-is how a page ends up promising JSON for an XML list.
+caller of `listFacts()` states the standard; no page infers a format from a
+family name, which is how a page ends up promising JSON for an XML list.
 
 EAA and QEAA take two adjacent hues in the existing chip palette, 145 and 175,
 the same sibling treatment WRPAC and WRPRC already have at 25 and 345: related
@@ -1715,8 +1758,8 @@ The latest version says it is also served at the stable
 `/lists/<key>/latest/trusted-list.xml` and `.sha2` URLs, so a reader knows there
 is an address that does not change.
 
-The XML list page places its accepted EAA/QEAA family chips directly beneath its
-key title, without repeating the list-key chip or an **Allowed service profiles**
+The XML list page states its accepted EAA/QEAA families in its hero fact strip,
+without repeating the list-key chip or an **Allowed service profiles**
 label. It then shows only its unwrapped versions table, from sequence 1 upward,
 matching the JSON list page. It also shows the same **Trust not evaluated**
 notice as the JSON page. Both standards use `{list key} - Version {n}` on

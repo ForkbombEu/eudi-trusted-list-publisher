@@ -522,6 +522,27 @@ describe("certificate creation guide", () => {
     expect(html).toContain("${COUNTRY_CODE}");
     expect(html).not.toContain("undefined");
   });
+
+  it("points every contents-bar entry at a section on the page", () => {
+    const toc = html.slice(
+      html.indexOf('<nav class="page-toc"'),
+      html.indexOf("</nav>", html.indexOf('<nav class="page-toc"')),
+    );
+    const targets = [...toc.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]);
+    expect(targets.length).toBeGreaterThan(0);
+    for (const id of targets)
+      expect(html).toMatch(
+        new RegExp(`<section class="page-section[^"]*" id="${id}"`),
+      );
+  });
+
+  it("offers onboarding only when the GUI serves it", () => {
+    expect(html).not.toContain('href="/onboarding"');
+    const withGui = certificateGuideHtml({ onboardingEnabled: true });
+    expect(withGui).toContain('href="/onboarding"');
+    /* The closing call to action repeats the hero's two actions. */
+    expect(withGui.match(/href="\/onboarding"/g)).toHaveLength(2);
+  });
 });
 
 // ============================================================

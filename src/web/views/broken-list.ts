@@ -13,7 +13,7 @@ import {
   type DefectStage,
   type DefectStandard,
 } from "../../core/defects/registry.js";
-import { panelHead } from "./layout.js";
+import { countChip, pageSection } from "./layout.js";
 
 /** When a mutation ran, in words a reader does not have to decode. */
 export function stageLabel(stage: DefectStage): string {
@@ -70,7 +70,7 @@ export function brokenColumnHtml(
 /**
  * The explanatory section placed at the top of a broken list's page: what is
  * wrong, what a conformant list would do instead, and the clause each mutation
- * violates.
+ * violates. A page section of its own, opened by its section intro.
  */
 export function brokenListSectionHtml(
   defectIds: readonly string[],
@@ -97,7 +97,8 @@ export function brokenListSectionHtml(
       </tr>`;
     })
     .join("");
-  return `
+  return pageSection(
+    `
 <div class="notice notice-warning">
   <strong>&#9888; Intentionally broken test fixture.</strong>
   This Trusted List was generated deliberately non-conformant, with
@@ -107,17 +108,21 @@ export function brokenListSectionHtml(
   Inspector verdict on this list is the expected outcome, not a publication
   error.</strong> Do not use it as a source of trust.
 </div>
-<div class="card">
-  ${panelHead("<h2>What is broken in this list</h2>")}
-  <table class="catalogue-table">
-    <thead><tr><th>Defect</th><th>What this list does</th><th>What a conformant list does</th><th>Normative reference</th></tr></thead>
-    <tbody>${rows}</tbody>
-  </table>
-  <p class="field-help">Each defect cites the clause it violates. The artifact
-  format is ${standard === "TS 119 612" ? "XML / XAdES-B-B" : "JSON / Compact JAdES"}. Cascading failures are expected: one mutation can trip
-  several Inspector rules. Each version page records the expected failures
-  against the ones actually reported.</p>
-</div>`;
+<table class="catalogue-table">
+  <thead><tr><th>Defect</th><th>What this list does</th><th>What a conformant list does</th><th>Normative reference</th></tr></thead>
+  <tbody>${rows}</tbody>
+</table>
+<p class="field-help">Each defect cites the clause it violates. The artifact
+format is ${standard === "TS 119 612" ? "XML / XAdES-B-B" : "JSON / Compact JAdES"}. Cascading failures are expected: one mutation can trip
+several Inspector rules. Each version page records the expected failures
+against the ones actually reported.</p>`,
+    {
+      intro: {
+        title: "What is broken in this list",
+        aside: countChip(defectIds.length),
+      },
+    },
+  );
 }
 
 function escapeHtml(s: string): string {

@@ -527,6 +527,31 @@ describe("Branding", () => {
     }
   });
 
+  it("gives the read-only Catalogue hero actions that resolve without onboarding", async () => {
+    const res = await httpGet("/");
+    const hero = res.body.slice(
+      res.body.indexOf('<section class="hero-band"'),
+      res.body.indexOf(
+        "</section>",
+        res.body.indexOf('<section class="hero-band"'),
+      ),
+    );
+    expect(hero).toContain('href="#lists"');
+    expect(hero).not.toContain('href="/onboarding"');
+    expect(res.body).toContain('<section class="page-section" id="lists"');
+  });
+
+  it("states the release and the newest issue date in the Catalogue meta line", async () => {
+    const pkg = JSON.parse(
+      readFileSync(resolve(__dirname, "..", "package.json"), "utf-8"),
+    ) as { version: string };
+    const res = await httpGet("/");
+    expect(res.body).toContain(`<span class="data">v${pkg.version}</span>`);
+    expect(res.body).toContain(
+      'Last issued <span class="data">01/01/2026</span>',
+    );
+  });
+
   it("browser console signature present in HTML pages", async () => {
     const res = await httpGet("/");
     expect(res.body).toContain("console.log");

@@ -1,5 +1,5 @@
 import { CERTIFICATE_INPUT_MESSAGES } from "../../core/authoring/certificate-input.js";
-import { pageHero, pageSection, panelHead } from "./layout.js";
+import { ctaBand, pageHero, pageSection, pageToc } from "./layout.js";
 
 /** Title of the page and of the footer Resources entry that links to it. */
 export const CERTIFICATE_GUIDE_TITLE = "Certificate creation";
@@ -126,148 +126,194 @@ function rejectionRows(): string {
   ).join("\n");
 }
 
-export function certificateGuideHtml(): string {
+/** The guide's sections, in page order; the contents bar lists the same. */
+const GUIDE_SECTIONS = [
+  { id: "what-for", title: "What the certificate is for" },
+  { id: "ca-certificates", title: "WRPAC and WRPRC Provider CA certificates" },
+  { id: "objects", title: "Which object do you have?" },
+  { id: "self-signed", title: "Complete self-signed test workflow" },
+  {
+    id: "key-match",
+    title: "Confirm that the certificate matches the private key",
+  },
+  { id: "ca-issued", title: "CA-issued certificate workflow" },
+  { id: "rejections", title: "What the form rejects" },
+] as const;
+
+type GuideSectionId = (typeof GUIDE_SECTIONS)[number]["id"];
+
+export interface CertificateGuideOptions {
+  /** The data-collection GUI is enabled, so `/onboarding` exists to link to. */
+  onboardingEnabled?: boolean;
+}
+
+/**
+ * A page read rather than operated, so it takes the long-page layout
+ * (DESIGN.md §12): contents bar, anchored sections, prose and a closing call
+ * to action repeating the hero's two actions.
+ */
+export function certificateGuideHtml(
+  options: CertificateGuideOptions = {},
+): string {
+  const section = (id: GuideSectionId, content: string, white = false) =>
+    pageSection(`<div class="prose">${content}</div>`, {
+      id,
+      white,
+      headingAnchor: true,
+      intro: {
+        title: escape(GUIDE_SECTIONS.find((s) => s.id === id)!.title),
+      },
+    });
+  const second = options.onboardingEnabled
+    ? { href: "/onboarding", label: "Start an application" }
+    : { href: "/docs", label: "Read the API docs" };
   return `${pageHero({
     title: escape(CERTIFICATE_GUIDE_TITLE),
     description: `<p>Every service you register in a List of Trusted Entities is
 identified by one X.509 certificate. This page explains which object the
 onboarding form expects, and how to create it with OpenSSL. The field is labelled
 <strong>${escape(CERTIFICATE_FIELD_LABEL)}</strong> on the provider forms.</p>`,
-  })}${pageSection(`
+    actions: `<a class="btn btn-lg btn-on-primary" href="#self-signed">Create a test certificate</a>
+<a class="btn btn-lg btn-outline-on-primary" href="${second.href}">${second.label}</a>`,
+  })}${pageToc(GUIDE_SECTIONS)}${section(
+    "what-for",
+    `
 <div class="notice notice-warning">
   The private key stays with the provider and is never uploaded. Upload
   <code>service-certificate.pem</code> only.
 </div>
-
-<div class="card">
-  ${panelHead("<h2>What the certificate is for</h2>")}
-  <p><code>ServiceDigitalIdentity</code> is the component of a TS 119 602 List of
-  Trusted Entities that says <em>which key material a relying party may trust for
-  this service</em>. For a Wallet Solution Issuance or Revocation service, and for
-  a PID Issuance or Revocation service, it carries the X.509 certificate of that
-  service. Relying parties read the published list, take that certificate, and use
-  it to recognise the service. That is why the list needs the certificate: without
-  it an entry names a provider but gives nothing to verify against.</p>
-  <p>This publisher populates <code>ServiceDigitalIdentity</code> with
-  <code>X509Certificates</code> only, and it never builds or verifies a
-  certification path. A <strong>self-signed</strong> certificate is accepted when
-  the applicable profile permits it, and a <strong>CA-issued</strong> certificate
-  is equally accepted. WRPAC and WRPRC submissions have the additional
-  CA-certificate requirements described below.</p>
-  <p>The certificate subject must identify the provider. Set the organisation
-  (<code>O</code>) to <strong>exactly</strong> the Trusted Entity Name you enter
-  during onboarding — the <em>Entity Name</em> field — or the submission is
-  rejected.</p>
-</div>
-
-<div class="card">
-  ${panelHead("<h2>WRPAC and WRPRC Provider CA certificates</h2>")}
-  <p>A WRPAC or WRPRC service certificate identifies the CA key used to verify
-  the signatures or seals on certificates issued by the provider. It must be
-  currently valid and carry the RFC 5280 CA extensions:</p>
-  ${block(RELYING_PARTY_CA_EXTENSIONS)}
-  <p><code>basicConstraints</code> must be critical with <code>CA:TRUE</code>.
-  <code>keyUsage</code> must be critical and include <code>keyCertSign</code>;
-  compatible additional usages such as <code>cRLSign</code> are allowed. A
-  non-critical <code>SubjectKeyIdentifier</code> must be present, but it may use
-  any RFC 5280-compatible identifier method rather than one fixed hash.</p>
-  <p>A non-self-signed certificate must also contain a non-critical
-  <code>AuthorityKeyIdentifier</code> with its <code>keyIdentifier</code>. A
-  certificate is treated as self-signed only when its subject and issuer match
-  and its signature verifies with its own public key.</p>
-</div>
-
-<div class="card">
-  ${panelHead("<h2>Which object do you have?</h2>")}
-  <p>These names are often used as if they were interchangeable. They are not.</p>
-  <table class="kv-table">
-    <tbody>
-      <tr>
-        <th>PEM</th>
-        <td>An <em>encoding</em>, not a type of certificate: base64 text between
-        <code>-----BEGIN …-----</code> and <code>-----END …-----</code> lines. A
-        private key, a public key, a request and a certificate can all be PEM.
-        Read the label on the first line to know what you have.</td>
-      </tr>
-      <tr>
-        <th>X.509 certificate</th>
-        <td>What the form needs, in PEM form. Its first line is
-        <code>-----BEGIN CERTIFICATE-----</code>.</td>
-      </tr>
-      <tr>
-        <th>PKCS#8</th>
-        <td>Normally contains a <em>private key</em>
-        (<code>-----BEGIN PRIVATE KEY-----</code>). Never upload it.</td>
-      </tr>
-      <tr>
-        <th>PKCS#10</th>
-        <td>A certificate-signing request
-        (<code>-----BEGIN CERTIFICATE REQUEST-----</code>). It is what you send to
-        a CA, not what you publish.</td>
-      </tr>
-      <tr>
-        <th>PKCS#12 / PFX</th>
-        <td>A binary bundle of a certificate <em>and</em> its private key, usually
-        <code>.p12</code> or <code>.pfx</code>. Extract the certificate to PEM
-        first — see below.</td>
-      </tr>
-      <tr>
-        <th>DER</th>
-        <td>The binary encoding of the same certificate. Convert it to PEM before
-        uploading.</td>
-      </tr>
-    </tbody>
-  </table>
-</div>
-
-<div class="card">
-  ${panelHead("<h2>Complete self-signed test workflow</h2>")}
-  ${block(SELF_SIGNED_WORKFLOW)}
-  <p><strong>Upload <code>service-certificate.pem</code>. Do not upload
-  <code>service-private-key.pem</code> or
-  <code>service-public-key.pem</code>.</strong></p>
-</div>
-
-<div class="card">
-  ${panelHead("<h2>Confirm that the certificate matches the private key</h2>")}
-  <p>These two commands must produce the same SHA-256 value. If they differ, the
-  certificate does not belong to that key and the service will not be able to use
-  it.</p>
-  ${block(KEY_MATCH_CHECK)}
-</div>
-
-<div class="card">
-  ${panelHead("<h2>CA-issued certificate workflow</h2>")}
-  <p>Reuse the private key from step 1 and create a certificate-signing request
-  instead of a self-signed certificate:</p>
-  ${block(CSR_WORKFLOW)}
-  <p>Send <code>service-certificate.csr</code> to the CA your scheme selects. The
-  CA returns the service certificate; upload that, converting it to PEM first if
-  it arrives in another encoding. The private key never leaves your side during
-  this exchange.</p>
-  <h3>DER to PEM</h3>
-  ${block(DER_TO_PEM)}
-  <h3>PKCS#12 / PFX certificate extraction</h3>
-  ${block(PKCS12_EXTRACTION)}
-</div>
-
-<div class="card">
-  ${panelHead("<h2>What the form rejects</h2>")}
-  <p>A parseable X.509 PEM certificate that satisfies its provider profile is
-  accepted. Anything else is reported against the certificate field:</p>
-  <table class="kv-table">
-    <tbody>
+<p><code>ServiceDigitalIdentity</code> is the component of a TS 119 602 List of
+Trusted Entities that says <em>which key material a relying party may trust for
+this service</em>. For a Wallet Solution Issuance or Revocation service, and for
+a PID Issuance or Revocation service, it carries the X.509 certificate of that
+service. Relying parties read the published list, take that certificate, and use
+it to recognise the service. That is why the list needs the certificate: without
+it an entry names a provider but gives nothing to verify against.</p>
+<p>This publisher populates <code>ServiceDigitalIdentity</code> with
+<code>X509Certificates</code> only, and it never builds or verifies a
+certification path. A <strong>self-signed</strong> certificate is accepted when
+the applicable profile permits it, and a <strong>CA-issued</strong> certificate
+is equally accepted. WRPAC and WRPRC submissions have the additional
+CA-certificate requirements described below.</p>
+<p>The certificate subject must identify the provider. Set the organisation
+(<code>O</code>) to <strong>exactly</strong> the Trusted Entity Name you enter
+during onboarding — the <em>Entity Name</em> field — or the submission is
+rejected.</p>`,
+  )}${section(
+    "ca-certificates",
+    `
+<p>A WRPAC or WRPRC service certificate identifies the CA key used to verify
+the signatures or seals on certificates issued by the provider. It must be
+currently valid and carry the RFC 5280 CA extensions:</p>
+${block(RELYING_PARTY_CA_EXTENSIONS)}
+<p><code>basicConstraints</code> must be critical with <code>CA:TRUE</code>.
+<code>keyUsage</code> must be critical and include <code>keyCertSign</code>;
+compatible additional usages such as <code>cRLSign</code> are allowed. A
+non-critical <code>SubjectKeyIdentifier</code> must be present, but it may use
+any RFC 5280-compatible identifier method rather than one fixed hash.</p>
+<p>A non-self-signed certificate must also contain a non-critical
+<code>AuthorityKeyIdentifier</code> with its <code>keyIdentifier</code>. A
+certificate is treated as self-signed only when its subject and issuer match
+and its signature verifies with its own public key.</p>`,
+    true,
+  )}${section(
+    "objects",
+    `
+<p>These names are often used as if they were interchangeable. They are not.</p>
+<table class="kv-table">
+  <tbody>
+    <tr>
+      <th>PEM</th>
+      <td>An <em>encoding</em>, not a type of certificate: base64 text between
+      <code>-----BEGIN …-----</code> and <code>-----END …-----</code> lines. A
+      private key, a public key, a request and a certificate can all be PEM.
+      Read the label on the first line to know what you have.</td>
+    </tr>
+    <tr>
+      <th>X.509 certificate</th>
+      <td>What the form needs, in PEM form. Its first line is
+      <code>-----BEGIN CERTIFICATE-----</code>.</td>
+    </tr>
+    <tr>
+      <th>PKCS#8</th>
+      <td>Normally contains a <em>private key</em>
+      (<code>-----BEGIN PRIVATE KEY-----</code>). Never upload it.</td>
+    </tr>
+    <tr>
+      <th>PKCS#10</th>
+      <td>A certificate-signing request
+      (<code>-----BEGIN CERTIFICATE REQUEST-----</code>). It is what you send to
+      a CA, not what you publish.</td>
+    </tr>
+    <tr>
+      <th>PKCS#12 / PFX</th>
+      <td>A binary bundle of a certificate <em>and</em> its private key, usually
+      <code>.p12</code> or <code>.pfx</code>. Extract the certificate to PEM
+      first — see below.</td>
+    </tr>
+    <tr>
+      <th>DER</th>
+      <td>The binary encoding of the same certificate. Convert it to PEM before
+      uploading.</td>
+    </tr>
+  </tbody>
+</table>`,
+  )}${section(
+    "self-signed",
+    `
+${block(SELF_SIGNED_WORKFLOW)}
+<p><strong>Upload <code>service-certificate.pem</code>. Do not upload
+<code>service-private-key.pem</code> or
+<code>service-public-key.pem</code>.</strong></p>`,
+    true,
+  )}${section(
+    "key-match",
+    `
+<p>These two commands must produce the same SHA-256 value. If they differ, the
+certificate does not belong to that key and the service will not be able to use
+it.</p>
+${block(KEY_MATCH_CHECK)}`,
+  )}${section(
+    "ca-issued",
+    `
+<p>Reuse the private key from step 1 and create a certificate-signing request
+instead of a self-signed certificate:</p>
+${block(CSR_WORKFLOW)}
+<p>Send <code>service-certificate.csr</code> to the CA your scheme selects. The
+CA returns the service certificate; upload that, converting it to PEM first if
+it arrives in another encoding. The private key never leaves your side during
+this exchange.</p>
+<h3>DER to PEM</h3>
+${block(DER_TO_PEM)}
+<h3>PKCS#12 / PFX certificate extraction</h3>
+${block(PKCS12_EXTRACTION)}`,
+    true,
+  )}${section(
+    "rejections",
+    `
+<p>A parseable X.509 PEM certificate that satisfies its provider profile is
+accepted. Anything else is reported against the certificate field:</p>
+<table class="kv-table">
+  <tbody>
 ${rejectionRows()}
-      <tr><th>A provider-name mismatch</th><td>The certificate subject and the
-      expected Trusted Entity Name are both named in the message, so you can see
-      which one to correct.</td></tr>
-    </tbody>
-  </table>
-  <p class="field-help">A file that contains the private key <em>and</em> the
-  certificate is rejected as a private key. Split it and upload the certificate
-  alone.</p>
-</div>
-`)}`;
+    <tr><th>A provider-name mismatch</th><td>The certificate subject and the
+    expected Trusted Entity Name are both named in the message, so you can see
+    which one to correct.</td></tr>
+  </tbody>
+</table>
+<p class="field-help">A file that contains the private key <em>and</em> the
+certificate is rejected as a private key. Split it and upload the certificate
+alone.</p>`,
+  )}${ctaBand(
+    {
+      title: "Upload the certificate",
+      description: `<p>Paste <code>service-certificate.pem</code> into the
+<strong>${escape(CERTIFICATE_FIELD_LABEL)}</strong> field. The private key stays
+with you.</p>`,
+    },
+    `<a class="btn btn-lg btn-primary" href="#self-signed">Create a test certificate</a>
+<a class="btn btn-lg btn-outline" href="${second.href}">${second.label}</a>`,
+  )}`;
 }
 
 function escape(s: string): string {

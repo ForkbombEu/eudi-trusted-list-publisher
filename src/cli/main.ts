@@ -27,6 +27,7 @@ import { PublicationStore } from "../core/publication/store.js";
 import type { AuthoringInput } from "../core/model/authoring.js";
 import type { LoTEDocument } from "../core/model/types.js";
 import { DEFAULT_INSPECTOR_BASE_URL } from "../core/inspector/inspector.js";
+import { PUBLISHER_VERSION } from "../core/version.js";
 
 const ASCII_ART = `
 ╔══════════════════════════════════════════╗
@@ -42,7 +43,7 @@ program
   .description(
     "Trusted List publisher for ETSI TS 119 602 (JSON LoTE, Compact JAdES) and ETSI TS 119 612 (XML Trusted List, XAdES-B-B). The CLI covers the TS 119 602 pipeline and the web server; TS 119 612 lists are authored through the administration GUI or the API.",
   )
-  .version("0.1.0")
+  .version(PUBLISHER_VERSION)
   .addHelpText("before", ASCII_ART);
 
 function readJsonFile(path: string): unknown {

@@ -329,7 +329,9 @@ a:has(.list-name) {
   padding-left: var(--space-6);
 }
 
-.section-intro-description p {
+/* Section intros and long-page prose space their children themselves. */
+.section-intro-description p,
+.page-section .prose > * {
   margin-bottom: 0;
 }
 

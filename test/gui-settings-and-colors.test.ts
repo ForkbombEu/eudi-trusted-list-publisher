@@ -577,9 +577,7 @@ describe("Catalogue copy", () => {
       const r = await request(`${started.url}/`);
       expect(r.status).toBe(200);
       expect(r.body).toContain("Browse here EUDI Trusted lists");
-      expect(r.body).toContain(
-        "For testing\n        and debugging purposes only",
-      );
+      expect(r.body).toMatch(/For testing\s+and debugging purposes only/);
       expect(r.body).not.toContain("trusted-list-publisher publish");
     } finally {
       await started.stop();

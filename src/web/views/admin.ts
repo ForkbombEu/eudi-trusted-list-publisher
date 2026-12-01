@@ -6,7 +6,7 @@ import type { SigningConfigEntryDisplay } from "../../core/authoring/signing-con
 import type { PublisherSettings } from "../../core/authoring/settings-store.js";
 import { LIST_FAMILIES } from "../../core/authoring/list-family-catalogue.js";
 import { familyChip, listChip } from "./colors.js";
-import { pageHero, pageSection, panelHead } from "./layout.js";
+import { countChip, pageHero, pageSection, panelHead } from "./layout.js";
 
 function escape(s: string): string {
   return s
@@ -18,24 +18,26 @@ function escape(s: string): string {
 }
 
 export function adminIndexHtml(): string {
-  return `${pageHero({ title: "Administration" })}${pageSection(`
-<div class="card">
-  ${panelHead("<h2>ETSI TS 119 602 — JSON / Compact JAdES</h2>")}
-  <p><a href="/admin/lists/create" class="btn btn-outline">Create Trusted List</a></p>
-  <p><a href="/admin/applications" class="btn btn-outline">Manage Applications</a></p>
-</div>
-<div class="card">
-  ${panelHead("<h2>ETSI TS 119 612 — XML / XAdES-B-B</h2>")}
-  <p><a href="/admin/trusted-lists/create" class="btn btn-outline">Create XML Trusted List</a></p>
-  <p><a href="/admin/xml-applications" class="btn btn-outline">Manage EAA and QEAA Applications</a></p>
-</div>
-<div class="card">
-  ${panelHead("<h2>Configuration</h2>")}
-  <p><a href="/admin/lists" class="btn btn-outline">Manage Lists</a></p>
-  <p><a href="/admin/signing" class="btn btn-outline">Signing Configuration</a></p>
-  <p><a href="/admin/settings" class="btn btn-outline">Settings</a></p>
-</div>
-`)}`;
+  return `${pageHero({ title: "Administration" })}${pageSection(
+    `<div class="action-row">
+  <a href="/admin/lists/create" class="btn btn-outline">Create Trusted List</a>
+  <a href="/admin/applications" class="btn btn-outline">Manage Applications</a>
+</div>`,
+    { intro: { title: "ETSI TS 119 602 — JSON / Compact JAdES" } },
+  )}${pageSection(
+    `<div class="action-row">
+  <a href="/admin/trusted-lists/create" class="btn btn-outline">Create XML Trusted List</a>
+  <a href="/admin/xml-applications" class="btn btn-outline">Manage EAA and QEAA Applications</a>
+</div>`,
+    { white: true, intro: { title: "ETSI TS 119 612 — XML / XAdES-B-B" } },
+  )}${pageSection(
+    `<div class="action-row">
+  <a href="/admin/lists" class="btn btn-outline">Manage Lists</a>
+  <a href="/admin/signing" class="btn btn-outline">Signing Configuration</a>
+  <a href="/admin/settings" class="btn btn-outline">Settings</a>
+</div>`,
+    { intro: { title: "Configuration" } },
+  )}`;
 }
 
 export interface ManagedListRow {
@@ -51,11 +53,14 @@ export function adminManageListsHtml(
 ): string {
   const failure = error ? `<div class="error-msg">${escape(error)}</div>` : "";
   if (rows.length === 0) {
-    return `${pageHero({ title: "Manage Lists" })}${pageSection(`
+    return `${pageHero({ title: "Manage Lists" })}${pageSection(
+      `
 ${failure}
 <div class="card"><p>No Trusted Lists are configured.</p></div>
 <p><a href="/admin" class="btn btn-outline">Back to Administration</a></p>
-`)}`;
+`,
+      { intro: { title: "Configured lists", aside: countChip(0) } },
+    )}`;
   }
 
   const entries = rows
@@ -87,14 +92,17 @@ ${failure}
     title: "Manage Lists",
     description:
       "<p>Deleting a list permanently removes all data connected to it.</p>",
-  })}${pageSection(`
+  })}${pageSection(
+    `
 ${failure}
 <table class="catalogue-table">
 <thead><tr><th>Trusted List</th><th>Family</th><th>Standard</th><th>Name</th><th></th></tr></thead>
 <tbody>${entries}</tbody>
 </table>
 <p><a href="/admin" class="btn btn-outline">Back to Administration</a></p>
-`)}`;
+`,
+    { intro: { title: "Configured lists", aside: countChip(rows.length) } },
+  )}`;
 }
 
 export function adminApplicationsHtml(
@@ -123,12 +131,22 @@ export function adminApplicationsHtml(
     ? apps.filter((a) => a.state === stateFilter)
     : apps;
 
+  const intro = {
+    title: stateFilter
+      ? `${escape(stateFilter.charAt(0).toUpperCase() + stateFilter.slice(1))} applications`
+      : "All applications",
+    aside: countChip(filtered.length),
+  };
+
   if (filtered.length === 0) {
-    return `${pageHero({ title: "Applications" })}${pageSection(`
+    return `${pageHero({ title: "Applications" })}${pageSection(
+      `
 <p>Filter:${filterHtml}</p>
 <div class="card"><p>No applications found.</p></div>
 <a href="/admin" class="btn btn-outline">Back to Admin</a>
-`)}`;
+`,
+      { intro },
+    )}`;
   }
 
   let rows = "";
@@ -144,14 +162,17 @@ export function adminApplicationsHtml(
   </tr>`;
   }
 
-  return `${pageHero({ title: "Applications" })}${pageSection(`
+  return `${pageHero({ title: "Applications" })}${pageSection(
+    `
 <p>Filter:${filterHtml}</p>
 <table class="catalogue-table">
 <thead><tr><th>ID</th><th>Trusted List Family</th><th>Trusted List</th><th>State</th><th>Submitted</th><th></th></tr></thead>
 <tbody>${rows}</tbody>
 </table>
 <p><a href="/admin" class="btn btn-outline">Back to Admin</a></p>
-`)}`;
+`,
+    { intro },
+  )}`;
 }
 
 export interface DetailParams {

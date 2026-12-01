@@ -7,11 +7,16 @@
  * lifecycle action whose wording depends on whether the status was granted or
  * recognised.
  */
-import { familyChip, listChip } from "./colors.js";
+import { familyChip, listChip, listFacts, standardChips } from "./colors.js";
 import { brokenBadge } from "./broken-list.js";
 import { fixturePanelHtml } from "./inspector-panel.js";
-import { xmlStandardChips } from "./tsl612-onboarding.js";
-import { pageHero, pageSection, panelHead } from "./layout.js";
+import {
+  countChip,
+  pageHero,
+  pageSection,
+  panelHead,
+  type HeroFact,
+} from "./layout.js";
 import { getTslProfile } from "../../core/tsl612/registry.js";
 import type { TslApplicationRecord } from "../../core/tsl612/authoring/application-model.js";
 import type { PublishPreview } from "../../core/tsl612/authoring/application-service.js";
@@ -62,22 +67,27 @@ export function tslApplicationRow(record: TslApplicationRecord): string {
 export function tslApplicationsHtml(
   records: readonly TslApplicationRecord[],
 ): string {
-  if (records.length === 0)
-    return `${pageHero({
-      title: "XML Trusted List applications",
-      meta: xmlStandardChips(),
-    })}${pageSection(`
-<p>No EAA or QEAA application has been submitted yet.</p>
-`)}`;
-  return `${pageHero({
+  const hero = pageHero({
     title: "XML Trusted List applications",
-    meta: xmlStandardChips(),
-  })}${pageSection(`
+    facts: listFacts("TS 119 612"),
+  });
+  const intro = { title: "Applications", aside: countChip(records.length) };
+  if (records.length === 0)
+    return `${hero}${pageSection(
+      `
+<p>No EAA or QEAA application has been submitted yet.</p>
+`,
+      { intro },
+    )}`;
+  return `${hero}${pageSection(
+    `
 <table class="catalogue-table">
   <thead><tr><th>Id</th><th>Family</th><th>Trusted List</th><th>TSP</th><th>State</th><th>Submitted</th></tr></thead>
   <tbody>${records.map(tslApplicationRow).join("")}</tbody>
 </table>
-`)}`;
+`,
+    { intro },
+  )}`;
 }
 
 export interface TslApplicationDetailInput {
@@ -173,7 +183,12 @@ export function tslApplicationDetailHtml(
 
   return `${pageHero({
     title: escape(record.tspName),
-    meta: `${familyChip(record.family)} ${listChip(record.listKey)} ${tslStateBadge(record.state)} ${xmlStandardChips()}`,
+    facts: [
+      { term: "Family", detail: familyChip(record.family) },
+      { term: "Trusted List", detail: listChip(record.listKey) },
+      { term: "State", detail: tslStateBadge(record.state) },
+      { term: "Standard", detail: standardChips("TS 119 612") },
+    ],
   })}${pageSection(`
 ${notice}
 ${failure}
@@ -232,7 +247,7 @@ export function trustedListVersionHtml(
   inspector: InspectorSummary | null,
   isLatest: boolean,
   fixtureMetadataJson: string | null = null,
-  subtitleHtml: string,
+  facts: readonly HeroFact[],
   providers: readonly TslProvider[] = [],
 ): string {
   const base = `/api/v1/lists/${encodeURIComponent(listKey)}/versions/${sequenceNumber}`;
@@ -286,7 +301,7 @@ export function trustedListVersionHtml(
 
   return `${pageHero({
     title: `${escape(listKey)} - Version ${sequenceNumber}${manifest.fixture?.fixtureMode === "intentionally-broken" ? ` ${brokenBadge()}` : ""}`,
-    meta: subtitleHtml,
+    facts,
   })}${pageSection(`
 ${latestNote}
 ${fixturePanelHtml(fixtureMetadataJson)}

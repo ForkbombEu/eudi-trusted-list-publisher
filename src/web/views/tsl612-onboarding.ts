@@ -11,7 +11,7 @@
  * the form shows it read-only once a list is chosen; asking again would invite
  * two country values that disagree.
  */
-import { familyChip, listChip } from "./colors.js";
+import { listChip, listFacts } from "./colors.js";
 import {
   CERTIFICATE_FIELD_LABEL,
   CERTIFICATE_GUIDE_PATH,
@@ -160,7 +160,7 @@ function trustedListForm(
   const hero = pageHero({
     title: escape(copy.title),
     description: `<p>${escape(copy.lead)}</p>`,
-    meta: `${familyChip(copy.family)} ${xmlStandardChips()}`,
+    facts: listFacts("TS 119 612", [copy.family]),
   });
 
   return `
@@ -303,9 +303,4 @@ export function qeaaProviderFormHtml(
   lists?: readonly TrustedListOption[],
 ): string {
   return trustedListForm(QEAA_COPY, values, errors, lists);
-}
-
-/** The standard and format chips every XML page carries. */
-export function xmlStandardChips(): string {
-  return `<span class="chip chip-standard">ETSI TS 119 612</span> <span class="chip chip-format">XML / XAdES-B-B</span>`;
 }
