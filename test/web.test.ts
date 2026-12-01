@@ -213,7 +213,9 @@ describe("Web UI", () => {
     expect(res.status).toBe(200);
     expect(res.contentType).toContain("text/html");
     expect(res.body).toContain("Catalogue");
-    expect(res.body).toContain("not evaluated");
+    /* Signer trust is never evaluated, so the table states it once, not per row. */
+    expect(res.body).toContain("<strong>Trust not evaluated.</strong>");
+    expect(res.body).not.toContain("<th>Trust</th>");
   });
 
   /*

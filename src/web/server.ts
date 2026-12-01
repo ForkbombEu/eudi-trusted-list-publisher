@@ -1679,7 +1679,6 @@ ${pageSection(
         <td>${escapeHtml(newest.issueDate)}</td>
         <td>${escapeHtml(newest.nextUpdateDate)}</td>
         <td>${newest.signatureValid ? "&#x2705; valid" : "&#x274C; invalid"}</td>
-        <td><strong>not evaluated</strong></td>
         <td class="catalogue-broken">${brokenColumnHtml(xmlDefectIds, "TS 119 612")}</td>
         <td class="catalogue-open"><a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="/lists/${encodeURIComponent(key)}/versions/${newest.sequenceNumber}/xml">XML</a></td>
       </tr>`;
@@ -1712,7 +1711,6 @@ ${pageSection(
         <td>${escapeHtml(latest.issueDate)}</td>
         <td>${escapeHtml(latest.nextUpdateDate)}</td>
         <td>${latest.signatureValid ? "&#x2705; valid" : "&#x274C; invalid"}</td>
-        <td><strong>not evaluated</strong></td>
         <td class="catalogue-broken">${brokenColumnHtml(defectIds)}</td>
         <td class="catalogue-open">${openLinks(s, key, latest.sequenceNumber)}</td>
       </tr>`;
@@ -1728,7 +1726,7 @@ ${pageSection(
   `
 <div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
 <table class="catalogue-table">
-<thead><tr><th>Trusted List</th><th>Trusted List Family</th><th>Latest Seq</th><th>Issue Date</th><th>Next Update</th><th>Signature</th><th>Trust</th><th>Broken</th><th>Open</th></tr></thead>
+<thead><tr><th>Trusted List</th><th>Trusted List Family</th><th>Latest Seq</th><th>Issue Date</th><th>Next Update</th><th>Signature</th><th>Broken</th><th>Open</th></tr></thead>
 <tbody>${rows}</tbody>
 </table>
 <script>

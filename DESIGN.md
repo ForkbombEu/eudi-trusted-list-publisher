@@ -1504,6 +1504,11 @@ attribution, then the Credimi Extras strip. The publisher's own trust statement
 ("Signer trust status: not evaluated") sits in the footer brand paragraph
 rather than in a third bar.
 
+Signer trust is never evaluated (SPECS.md, Trust boundary), so no table gives
+it a column of identical cells: the Catalogue states it once, in the **Trust
+not evaluated** notice above the table, beside the per-row **Signature**
+column.
+
 ### Project exceptions
 
 - **Forms stay in cards.** The onboarding, creation and administration forms
