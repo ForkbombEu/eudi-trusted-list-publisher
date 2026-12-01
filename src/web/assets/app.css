@@ -334,7 +334,8 @@ a:has(.list-name) {
   margin-top: var(--space-5);
 }
 
-.onboarding-grid .card + .card {
+.onboarding-grid .card + .card,
+.metric-grid .card + .card {
   margin-top: 0;
 }
 
@@ -880,18 +881,25 @@ textarea:focus {
 }
 
 /*
-  --- Version picker ---
+  --- Trusted List page ---
 
-  A Trusted List page opens with one form row choosing the version shown
-  below it. It is a control, not content, so its white band is a third of a
-  page section's height.
+  Groups of data inside a section are introduced by a sub-heading
+  (DESIGN.md §8) and separated by the page rhythm, not boxed in cards.
 */
-.page-section.version-picker {
-  padding: var(--space-8) 0;
+.page-section h3.subsection-heading {
+  margin-bottom: var(--space-3);
 }
 
-.version-picker form {
-  margin-bottom: 0;
+.page-section * + h3.subsection-heading {
+  margin-top: var(--space-8);
+}
+
+.page-section .metric-grid {
+  margin-top: var(--space-6);
+}
+
+.page-section .link-cards {
+  margin-bottom: var(--space-8);
 }
 
 /* --- Trusted List creation --- */

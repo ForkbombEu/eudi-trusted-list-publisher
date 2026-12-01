@@ -5,14 +5,16 @@ import type {
 import { parseFixtureMetadata } from "../../core/defects/fixture-metadata.js";
 import { stageLabel } from "./broken-list.js";
 import { panelHead } from "./layout.js";
+import type { TrustedListDownload } from "./trusted-list-page.js";
 
 /**
- * The Trust Inspector card on a version page, and the three download buttons
- * that belong beside it.
+ * The Trust Inspector card on a Trusted List page, and the downloads of a
+ * TS 119 602 version.
  *
  * The card never claims conformance the Inspector did not establish: when the
  * assessment is unavailable it says so and shows why, and it reports the
- * Inspector's own conformance level rather than deriving one.
+ * Inspector's own conformance level rather than deriving one. It carries no
+ * title of its own: the "Trust Inspector" section around it names it.
  */
 
 /** Reads a stored evaluation. Returns null when the file is absent or unusable. */
@@ -80,7 +82,6 @@ export function inspectorPanelHtml(
   if (!evaluation) {
     return `
 <div class="card">
-  ${panelHead("<h2>Trust Inspector</h2>")}
   <table class="kv-table">
     <tr><th>Inspector status</th><td>${STATUS_BADGE.unavailable}</td></tr>
     <tr><th>Reason</th><td>No evaluation is stored for this version. It was
@@ -132,7 +133,6 @@ export function inspectorPanelHtml(
 
   return `
 <div class="card">
-  ${panelHead("<h2>Trust Inspector</h2>")}
   <table class="kv-table">
 ${rows}
   </table>
@@ -141,31 +141,37 @@ ${rows}
 </div>`;
 }
 
-/** The three download buttons required on every version page. */
-export function versionDownloadsHtml(
+/** The downloads every TS 119 602 version offers, as link cards. */
+export function jsonVersionDownloads(
   listKey: string,
   sequence: number,
-): string {
+): TrustedListDownload[] {
   const base = `/api/v1/lists/${encodeURIComponent(listKey)}/versions/${sequence}`;
-  const key = escapeHtml(listKey);
-  return `
-<div class="card">
-  ${panelHead("<h2>Downloads</h2>")}
-  <p class="version-downloads">
-    <a class="btn btn-primary btn-md" href="${base}/lote?download=1"
-      download="${key}-v${sequence}-lote.json">JSON</a>
-    <a class="btn btn-primary btn-md" href="${base}/signature?download=1"
-      download="${key}-v${sequence}.jades">Compact JAdES</a>
-    <a class="btn btn-primary btn-md" href="${base}/inspector"
-      download="inspector-${key}-v${sequence}.json">Inspector report</a>
-  </p>
-  <p class="field-help">JSON is the decoded LoTE. Compact JAdES is the signed
-  artifact used for full Inspector validation. The Inspector report is the
-  complete stored evaluation. This is an ETSI TS 119 602 list, whose artifact
-  format is JSON; XML and XAdES belong to the TS 119 612 Trusted Lists.</p>
-  <p class="field-help"><a href="${base}/manifest">Publication manifest</a></p>
-</div>`;
+  return [
+    {
+      label: "JSON",
+      href: `${base}/lote?download=1`,
+      fileName: `${listKey}-v${sequence}-lote.json`,
+    },
+    {
+      label: "Compact JAdES",
+      href: `${base}/signature?download=1`,
+      fileName: `${listKey}-v${sequence}.jades`,
+    },
+    {
+      label: "Inspector report",
+      href: `${base}/inspector`,
+      fileName: `inspector-${listKey}-v${sequence}.json`,
+    },
+    { label: "Publication manifest", href: `${base}/manifest` },
+  ];
 }
+
+/** What the TS 119 602 downloads are, so nobody expects XML from a JSON list. */
+export const JSON_DOWNLOADS_NOTE = `<p>JSON is the decoded LoTE. Compact JAdES is the signed
+artifact used for full Inspector validation. The Inspector report is the
+complete stored evaluation. This is an ETSI TS 119 602 list, whose artifact
+format is JSON; XML and XAdES belong to the TS 119 612 Trusted Lists.</p>`;
 
 function escapeHtml(s: string): string {
   return s

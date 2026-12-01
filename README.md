@@ -108,8 +108,10 @@ List** column names the list as plain text in its family's colour, so only the
 family column carries a filled chip.
 Each Trusted List has one page, `/lists/<key>`, titled by its published
 SchemeName (for example `EU:Wallet Providers`) with the list key beneath it. A
-**Version** picker at the top selects the version shown below — the latest by
-default — and every version keeps its permanent URL
+**Version** section at the top names the version shown, with its dates, a
+version picker — the latest by default — and four metric cards; Trust
+Inspector, Entities & Services, Details and Downloads follow as sections of
+their own. Every version keeps its permanent URL
 `/lists/<key>/versions/<n>`. The family chips appear on the Catalogue row. The
 **Certificate creation** guide (footer, Resources) has a contents bar linking
 each topic.

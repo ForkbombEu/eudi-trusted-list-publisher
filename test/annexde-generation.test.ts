@@ -43,7 +43,7 @@ import { createWebServer, type ServerConfig } from "../src/web/server.js";
 import {
   inspectorPanelHtml,
   parseInspectorEvaluation,
-  versionDownloadsHtml,
+  jsonVersionDownloads,
 } from "../src/web/views/inspector-panel.js";
 import { createListFormHtml } from "../src/web/views/list-creation.js";
 import type { LoTEDocument } from "../src/core/model/types.js";
@@ -560,15 +560,19 @@ describe("version page Inspector panel", () => {
   });
 
   it("offers JSON, Compact JAdES and Inspector report on every version page", () => {
-    const html = versionDownloadsHtml("eu_test", 3);
-    expect(html).toContain(">JSON<");
-    expect(html).toContain(">Compact JAdES<");
-    expect(html).toContain(">Inspector report<");
-    expect(html).toContain("/api/v1/lists/eu_test/versions/3/lote?download=1");
-    expect(html).toContain(
+    const downloads = jsonVersionDownloads("eu_test", 3);
+    expect(downloads.map((download) => download.label)).toEqual([
+      "JSON",
+      "Compact JAdES",
+      "Inspector report",
+      "Publication manifest",
+    ]);
+    expect(downloads.map((download) => download.href)).toEqual([
+      "/api/v1/lists/eu_test/versions/3/lote?download=1",
       "/api/v1/lists/eu_test/versions/3/signature?download=1",
-    );
-    expect(html).toContain("/api/v1/lists/eu_test/versions/3/inspector");
+      "/api/v1/lists/eu_test/versions/3/inspector",
+      "/api/v1/lists/eu_test/versions/3/manifest",
+    ]);
   });
 });
 

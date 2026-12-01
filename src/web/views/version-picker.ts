@@ -29,6 +29,9 @@ export function displayDate(iso: string): string {
 }
 
 /**
+ * The picker's form row and, for an older version, the notice naming the
+ * latest. It sits at the top of the version section, under its intro.
+ *
  * @param versions every published version, oldest first, never empty
  * @param selected the version shown on the page
  */
@@ -52,15 +55,11 @@ export function versionPickerHtml(
       : `
     <div class="notice notice-info">You are viewing version ${selected}. The latest is <a href="${listPath}">version ${latest}</a>.</div>`;
   return `
-<section class="page-section page-section-white version-picker" aria-label="Version">
-  <div class="container">
-    <form class="form-row" method="get" action="${listPath}">
-      <label class="form-field form-field-md">
-        <span class="subsection-heading">Version</span>
-        <select name="version" onchange="this.form.submit()">${options}</select>
-      </label>
-      <button class="btn btn-primary btn-lg" type="submit">Show</button>
-    </form>${olderNotice}
-  </div>
-</section>`;
+<form class="form-row version-picker" method="get" action="${listPath}">
+  <label class="form-field form-field-grow">
+    <span class="subsection-heading">Choose a version</span>
+    <select name="version" onchange="this.form.submit()">${options}</select>
+  </label>
+  <button class="btn btn-primary btn-lg" type="submit">Show</button>
+</form>${olderNotice}`;
 }

@@ -1462,19 +1462,36 @@ Catalogue's Trusted Lists, with a count chip; the broken-list explanation
 evidence; the onboarding families; the administration groups, configured lists
 and applications.
 
-**A Trusted List and its versions share one page** (`/lists/<key>`). Under the
-hero, a white band holds the **version picker**: a [§11](#form-row) form row
-with a `Version` select — newest first, each option
-`<n> · <DD/MM/YYYY issue date>`, the latest marked `· latest` — and a **Show**
-button. The page shows the latest version by default. Choosing a version moves
-to its permanent URL `/lists/<key>/versions/<n>`, which renders the same page
-with that version selected: the select submits on change, and without script
-the **Show** button submits `?version=<n>`, which the server redirects there. An
-older version adds a notice naming the latest, with a link back to the list.
-Below the picker come the selected version's broken-list explanation, if any,
-and its section of cards. There is no version table. The picker band is a
-control, not content, so `app.css` gives it a third of a page section's
-vertical padding.
+**A Trusted List and its versions share one page** (`/lists/<key>`), laid out
+the same way for both standards. The hero names the list and its actions are
+the version's main downloads: **Download JSON** or **Download XML**, and
+**Inspector report**. Then one section per group, alternating lavender and
+white:
+
+1. **Version** — the section intro titles the version (`Version <n>`) with a
+   **Latest** badge aside when it is the latest, and gives its issue and next
+   update dates (`DD/MM/YYYY`). Under it, the **version picker**: a
+   [§11](#form-row) form row with a growing `Choose a version` select — newest
+   first, each option `<n> · <DD/MM/YYYY issue date>`, the latest marked
+   `· latest` — and a **Show** button. Choosing a version moves to its permanent
+   URL `/lists/<key>/versions/<n>`, which renders the same page with that
+   version selected: the select submits on change, and without script **Show**
+   submits `?version=<n>`, which the server redirects there. An older version
+   adds a notice naming the latest. The **Trust not evaluated** notice follows,
+   then four metric cards: entities (providers for XML), services, signature
+   (`Valid`/`Invalid`) and the Trust Inspector verdict.
+2. The broken-list explanation, for a broken version only.
+3. **Trust Inspector** — the negative-fixture notice and evidence card, if any,
+   then the Inspector card: live state, so it stays a card.
+4. **Entities & Services** — the scoreboard table, with a count chip.
+5. **Details** — List Information, Signature & Validation and Signing
+   Certificate as key–value tables under sub-headings, on the section.
+6. **Downloads** — the artifacts as link cards (label, then the URL in
+   `.link-card-url`), then the Artifact Hashes table under a sub-heading.
+
+Data is never boxed in cards on this page; there is no version table and no
+band of its own for the picker. `src/web/views/trusted-list-page.ts` renders
+the page; each standard supplies its rows.
 
 **The Certificate creation guide is a long page** ([§12](#long-page)): a
 contents bar, one anchored section per topic with its prose in `.prose`, and a
@@ -1577,19 +1594,19 @@ lists are published for testing and debugging purposes only.
 
 ### Phase 7 Trust Inspector and Trusted List creation
 
-Every version page carries a **Trust Inspector** card and a **Downloads** card.
+Every version page carries a **Trust Inspector** section, whose verdict is a
+card, and a **Downloads** section.
 The Inspector verdict is a badge — Pass (assurance), Fail (destructive),
 Unavailable (neutral) — because it is the first thing a reader looks for; the
 detected profile, conformance level, check counts, evaluation timestamp and
 Inspector origin follow as key/value rows. Unavailable never renders as
 conformance: the level reads "not evaluated" and the card says why.
 
-Downloads on a TS 119 602 version page are three primary buttons in one row —
-JSON, Compact JAdES, Inspector report — plus the publication manifest as a plain
-link. The wording states which artifact is which and which standard this list
-belongs to, so a reader never expects XML from a JSON list; the TS 119 612
-version pages offer XML, its SHA-256 digest and the Inspector report in the same
-shape.
+Downloads on a TS 119 602 version page are link cards — JSON, Compact JAdES,
+Inspector report, publication manifest. The wording states which artifact is
+which and which standard this list belongs to, so a reader never expects XML
+from a JSON list; the TS 119 612 version pages offer XML, its SHA-256 digest,
+the Inspector report and the manifest in the same shape.
 
 The Create Trusted List form reuses the onboarding form shell. The broken-list
 options are live checkboxes: selecting one publishes an intentionally broken test
@@ -1709,10 +1726,10 @@ list's published **SchemeName** — the English value of a LoTE's `SchemeName`,
 the XML `SchemeName`, both including their territory prefix as published —
 falling back to the list key only when no SchemeName is present. The list key
 stays visible as the hero description (`Trusted List <key>`), set in `.data`,
-and the version is named by the version picker; the browser title is
+and the version is named by the Version section; the browser title is
 `{SchemeName} - Version {n}`.
 There are no family, standard or format chips in the hero; the
-Catalogue row carries the family chips, and the Downloads card names the
+Catalogue row carries the family chips, and the Downloads section names the
 artifacts the version actually has. XML uses `ETSI TS 119 612` and
 `XML / XAdES-B-B`; JSON uses `ETSI TS 119 602` and `JSON / JAdES-B-B`; no page
 infers a format from a family name, which is how a page ends up promising JSON
@@ -1784,9 +1801,9 @@ The latest version says it is also served at the stable
 is an address that does not change.
 
 The XML Trusted List page shows no family chips, list-key chip or **Allowed
-service profiles** label under its title. Like the JSON page, it opens with the
-version picker (newest first) and the **Trust not evaluated** notice repeats on
-every version shown.
+service profiles** label under its title. It is the same sectioned page as the
+JSON one: the Version section with its picker (newest first) and the **Trust not
+evaluated** notice comes first for every version shown.
 
 #### Create XML Trusted List
 

@@ -352,8 +352,18 @@ describe("XML Trusted List creation and publication visibility", () => {
     /* No version table: the picker selects, the page shows that version. */
     expect(html).not.toContain("<th>Sequence</th>");
     expect(html).toContain(
-      `<form class="form-row" method="get" action="/lists/${combinedList()}">`,
+      `<form class="form-row version-picker" method="get" action="/lists/${combinedList()}">`,
     );
+    /* The picker sits in the version section, under its intro and beside its metrics. */
+    const versionSection = html.slice(
+      html.indexOf('<h2 class="section-intro-title">Version'),
+      html.indexOf('class="metric-grid"'),
+    );
+    expect(versionSection).toContain(
+      '<span class="badge badge-assurance">Latest</span>',
+    );
+    expect(versionSection).toContain('class="form-row version-picker"');
+    expect(html).toContain('<span class="eyebrow">Providers</span>');
     expect(html).toMatch(
       /<option value="1" selected>1 · \d{2}\/\d{2}\/\d{4} · latest<\/option>/,
     );

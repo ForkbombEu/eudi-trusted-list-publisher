@@ -8,7 +8,12 @@
  * recognised.
  */
 import { familyChip, listChip } from "./colors.js";
-import { brokenBadge } from "./broken-list.js";
+import {
+  INSPECTOR_VERDICT,
+  trustedListPageHtml,
+  type TrustedListDownload,
+} from "./trusted-list-page.js";
+import type { PickerVersion } from "./version-picker.js";
 import { fixturePanelHtml } from "./inspector-panel.js";
 import { countChip, pageHero, pageSection, panelHead } from "./layout.js";
 import { getTslProfile } from "../../core/tsl612/registry.js";
@@ -225,26 +230,23 @@ ${supersessionCard}
 `)}`;
 }
 
-/**
- * The XML Trusted List page for one version. `leadSections` (the version
- * picker and, for a broken fixture, its explanation) sit between the hero and
- * the version's own section.
- */
+/** The XML Trusted List page for one version, on the shared Trusted List layout. */
 export function trustedListVersionHtml(
   listKey: string,
   sequenceNumber: number,
   manifest: TrustedListManifest,
   inspector: InspectorSummary | null,
   isLatest: boolean,
-  fixtureMetadataJson: string | null = null,
-  providers: readonly TslProvider[] = [],
-  leadSections = "",
+  fixtureMetadataJson: string | null,
+  providers: readonly TslProvider[],
+  versions: readonly PickerVersion[],
+  brokenSection: string,
 ): string {
   const base = `/api/v1/lists/${encodeURIComponent(listKey)}/versions/${sequenceNumber}`;
   const tsl = manifest.trustedList;
   const inspectorCard = inspector
-    ? `<div class="card">${panelHead("<h2>Trust Inspector</h2>")}
-        <p><span class="badge ${inspector.status === "pass" ? "badge-assurance" : inspector.status === "fail" ? "badge-danger" : "badge-neutral"}">${escape(inspector.status === "pass" ? "Pass" : inspector.status === "fail" ? "Fail" : "Unavailable")}</span></p>
+    ? `<div class="card">
+        <p><span class="badge ${inspector.status === "pass" ? "badge-assurance" : inspector.status === "fail" ? "badge-danger" : "badge-neutral"}">${escape(INSPECTOR_VERDICT[inspector.status])}</span></p>
         <table class="kv-table"><tbody>
           ${row("Standard assessed", escape(inspector.standard ?? "not stated"))}
           ${row("Detected artifact", escape(inspector.detectedArtifactKind ?? "not stated"))}
@@ -258,15 +260,10 @@ export function trustedListVersionHtml(
         ${inspector.locallyDecidableFailures && inspector.locallyDecidableFailures.length > 0 ? `<ul>${inspector.locallyDecidableFailures.map((f) => `<li>${escape(f)}</li>`).join("")}</ul>` : ""}
         ${inspector.status === "unavailable" && inspector.error ? `<p class="field-help">${escape(inspector.error)}</p>` : ""}
         </div>`
-    : `<div class="card">${panelHead("<h2>Trust Inspector</h2>")}
+    : `<div class="card">
         <p><span class="badge badge-neutral">Unavailable</span></p>
         <p>No evaluation is stored for this version. That is not a conformance claim.</p></div>`;
 
-  const latestNote = isLatest
-    ? `<p class="field-help">This is the latest version. It is also served at the stable URLs
-        <code>/lists/${escape(listKey)}/latest/trusted-list.xml</code> and
-        <code>/lists/${escape(listKey)}/latest/trusted-list.sha2</code>.</p>`
-    : "";
   const providerRows = providers
     .map(
       (provider) => `
@@ -289,86 +286,86 @@ export function trustedListVersionHtml(
 </table>`
       : `<p class="field-help">No trusted service providers are recorded in this version.</p>`;
 
-  /* Titled by the list's SchemeName; the version is named by the picker below. */
-  return `${pageHero({
-    title: `${escape(tsl.schemeName || listKey)}${manifest.fixture?.fixtureMode === "intentionally-broken" ? ` ${brokenBadge()}` : ""}`,
-    description: `<p>Trusted List <span class="data">${escape(listKey)}</span></p>`,
-  })}${leadSections}${pageSection(`
-${latestNote}
-${fixturePanelHtml(fixtureMetadataJson)}
-<div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
+  const downloads: TrustedListDownload[] = [
+    { label: "XML", href: `${base}/trusted-list.xml` },
+    { label: "SHA-256 digest", href: `${base}/trusted-list.sha2` },
+    { label: "Inspector report", href: `${base}/inspector?view=1` },
+    { label: "Publication manifest", href: `${base}/manifest` },
+  ];
+  const stableUrls = isLatest
+    ? ` This is the latest version, also served at the stable URLs
+<code>/lists/${escape(listKey)}/latest/trusted-list.xml</code> and
+<code>/lists/${escape(listKey)}/latest/trusted-list.sha2</code>.`
+    : "";
 
-<div class="card">
-  ${panelHead("<h2>List Information</h2>")}
-  <table class="kv-table"><tbody>
-    ${row("Trusted List", listChip(listKey))}
-    ${row("TSL sequence number", String(tsl.tslSequenceNumber))}
-    ${row("TSL version identifier", String(tsl.tslVersionIdentifier))}
-    ${row("TSL type", `<code>${escape(tsl.tslType)}</code>`)}
-    ${row("Status determination", `<code>${escape(tsl.statusDeterminationApproach)}</code>`)}
-    ${row("Scheme operator", escape(tsl.schemeOperatorName))}
-    ${row("Scheme name", escape(tsl.schemeName))}
-    ${row("Scheme territory", `<code>${escape(tsl.schemeTerritory)}</code>`)}
-    ${row("Historical information period", String(tsl.historicalInformationPeriod))}
-    ${row("Issued", escape(tsl.issueDate))}
-    ${row("Next update", escape(tsl.nextUpdateDate))}
-  </tbody></table>
-</div>
-
-<div class="card">
-  ${panelHead("<h2>Signature &amp; Validation</h2>")}
-  <table class="kv-table"><tbody>
-    ${row("Signature valid", manifest.signatureValid ? "&#x2705; Yes" : "&#x274C; No")}
-    ${row("ETSI schema valid", manifest.schemaValid ? "&#x2705; Yes" : "&#x274C; No")}
-    ${row("Signer trust", `${escape(manifest.signerTrustStatus)} — this publisher builds no certification path and makes no trust decision`)}
-    ${row("Signature", manifest.signatureValid ? `${escape(manifest.signatureProfile)}, verified locally` : `invalid: ${escape(manifest.signatureFindings.join("; "))}`)}
-    ${row("Signature algorithm", `<code>${escape(manifest.signatureAlgorithm)}</code>`)}
-    ${row("Signing time", escape(manifest.signingTime))}
-    ${row("Freshness", manifest.freshnessValid ? "NextUpdate is later than the issue time and has not passed" : `<strong>stale:</strong> ${escape(manifest.freshnessFindings.join(" "))}`)}
-  </tbody></table>
-</div>
-
-<div class="card">
-  ${panelHead("<h2>Signing Certificate</h2>")}
-  <table class="kv-table"><tbody>
-    ${row("Subject", escape(manifest.certificateSubject))}
-    ${row("Issuer", escape(manifest.certificateIssuer))}
-    ${row("Valid from", escape(manifest.certificateValidFrom))}
-    ${row("Valid to", escape(manifest.certificateValidTo))}
-    ${row("Certificate SHA-256", `<code>${escape(manifest.signingCertificateSha256)}</code>`)}
-    ${row("Certificate profile", manifest.signingCertificateFindings.length === 0 ? "meets the TS 119 612 Scheme Operator profile" : `<strong>does not meet the profile:</strong> ${escape(manifest.signingCertificateFindings.join(" "))}`)}
-  </tbody></table>
-</div>
-
-${inspectorCard}
-
-<div class="card">
-  ${panelHead("<h2>Entities &amp; Services</h2>")}
-  ${providerTable}
-  <p class="field-help">${tsl.providerCount} trusted service provider(s), ${tsl.serviceCount} service(s). Allowed profiles: ${manifest.serviceProfiles.allowedServiceProfiles.length > 0 ? manifest.serviceProfiles.allowedServiceProfiles.map((profile) => `<code>${escape(profile)}</code>`).join(", ") : "not recorded"}</p>
-</div>
-
-<div class="card">
-  ${panelHead("<h2>Downloads</h2>")}
-  <p class="version-downloads">
-    <a class="btn btn-primary btn-md" href="${base}/trusted-list.xml">XML</a>
-    <a class="btn btn-primary btn-md" href="${base}/trusted-list.sha2">SHA-256 digest</a>
-    <a class="btn btn-primary btn-md" href="${base}/inspector?view=1">Inspector report</a>
-  </p>
-  <p class="field-help">
-    The XML is served as <code>application/vnd.etsi.tsl+xml</code>; its XAdES-B-B
-    signature is inside the document. The <code>.sha2</code> file is the SHA-256
-    of the exact published XML bytes. Publication
-    <a href="${base}/manifest">manifest</a>.
-  </p>
-</div>
-
-<div class="card">
-  ${panelHead("<h2>Artifact Hashes</h2>")}
-  <table class="kv-table"><tbody>
-    ${row("XML SHA-256", `<code>${escape(manifest.trustedListXmlSha256)}</code>`)}
-    ${row(".sha2 published", manifest.trustedListSha2Published === undefined || manifest.trustedListSha2Published === manifest.trustedListXmlSha256 ? `<code>${escape(manifest.trustedListXmlSha256)}</code> — matches the XML` : `<code>${escape(manifest.trustedListSha2Published)}</code> — <strong>deliberately not the digest of this XML</strong>`)}
-  </tbody></table>
-</div>
-`)}`;
+  return trustedListPageHtml({
+    listKey,
+    schemeName: tsl.schemeName || listKey,
+    sequenceNumber,
+    versions,
+    issueDate: tsl.issueDate,
+    nextUpdate: tsl.nextUpdateDate,
+    broken: manifest.fixture?.fixtureMode === "intentionally-broken",
+    brokenSection,
+    metrics: [
+      { value: String(tsl.providerCount), label: "Providers" },
+      { value: String(tsl.serviceCount), label: "Services" },
+      {
+        value: manifest.signatureValid ? "Valid" : "Invalid",
+        label: "Signature",
+      },
+      {
+        value: INSPECTOR_VERDICT[inspector?.status ?? "unavailable"],
+        label: "Trust Inspector",
+      },
+    ],
+    primaryDownload: downloads[0]!,
+    inspectorHref: `${base}/inspector`,
+    inspector: `${fixturePanelHtml(fixtureMetadataJson)}${inspectorCard}`,
+    entityCount: tsl.providerCount,
+    entities: `${providerTable}
+<p class="field-help">${tsl.providerCount} trusted service provider(s), ${tsl.serviceCount} service(s). Allowed profiles: ${manifest.serviceProfiles.allowedServiceProfiles.length > 0 ? manifest.serviceProfiles.allowedServiceProfiles.map((profile) => `<code>${escape(profile)}</code>`).join(", ") : "not recorded"}</p>`,
+    details: `
+<h3 class="subsection-heading">List Information</h3>
+<table class="kv-table"><tbody>
+  ${row("Trusted List", listChip(listKey))}
+  ${row("TSL sequence number", String(tsl.tslSequenceNumber))}
+  ${row("TSL version identifier", String(tsl.tslVersionIdentifier))}
+  ${row("TSL type", `<code>${escape(tsl.tslType)}</code>`)}
+  ${row("Status determination", `<code>${escape(tsl.statusDeterminationApproach)}</code>`)}
+  ${row("Scheme operator", escape(tsl.schemeOperatorName))}
+  ${row("Scheme name", escape(tsl.schemeName))}
+  ${row("Scheme territory", `<code>${escape(tsl.schemeTerritory)}</code>`)}
+  ${row("Historical information period", String(tsl.historicalInformationPeriod))}
+  ${row("Issued", escape(tsl.issueDate))}
+  ${row("Next update", escape(tsl.nextUpdateDate))}
+</tbody></table>
+<h3 class="subsection-heading">Signature &amp; Validation</h3>
+<table class="kv-table"><tbody>
+  ${row("Signature valid", manifest.signatureValid ? "&#x2705; Yes" : "&#x274C; No")}
+  ${row("ETSI schema valid", manifest.schemaValid ? "&#x2705; Yes" : "&#x274C; No")}
+  ${row("Signer trust", `${escape(manifest.signerTrustStatus)} — this publisher builds no certification path and makes no trust decision`)}
+  ${row("Signature", manifest.signatureValid ? `${escape(manifest.signatureProfile)}, verified locally` : `invalid: ${escape(manifest.signatureFindings.join("; "))}`)}
+  ${row("Signature algorithm", `<code>${escape(manifest.signatureAlgorithm)}</code>`)}
+  ${row("Signing time", escape(manifest.signingTime))}
+  ${row("Freshness", manifest.freshnessValid ? "NextUpdate is later than the issue time and has not passed" : `<strong>stale:</strong> ${escape(manifest.freshnessFindings.join(" "))}`)}
+</tbody></table>
+<h3 class="subsection-heading">Signing Certificate</h3>
+<table class="kv-table"><tbody>
+  ${row("Subject", escape(manifest.certificateSubject))}
+  ${row("Issuer", escape(manifest.certificateIssuer))}
+  ${row("Valid from", escape(manifest.certificateValidFrom))}
+  ${row("Valid to", escape(manifest.certificateValidTo))}
+  ${row("Certificate SHA-256", `<code>${escape(manifest.signingCertificateSha256)}</code>`)}
+  ${row("Certificate profile", manifest.signingCertificateFindings.length === 0 ? "meets the TS 119 612 Scheme Operator profile" : `<strong>does not meet the profile:</strong> ${escape(manifest.signingCertificateFindings.join(" "))}`)}
+</tbody></table>`,
+    downloads,
+    downloadsNote: `<p>The XML is served as <code>application/vnd.etsi.tsl+xml</code>; its
+XAdES-B-B signature is inside the document. The <code>.sha2</code> file is the
+SHA-256 of the exact published XML bytes.${stableUrls}</p>`,
+    hashes: `<table class="kv-table"><tbody>
+  ${row("XML SHA-256", `<code>${escape(manifest.trustedListXmlSha256)}</code>`)}
+  ${row(".sha2 published", manifest.trustedListSha2Published === undefined || manifest.trustedListSha2Published === manifest.trustedListXmlSha256 ? `<code>${escape(manifest.trustedListXmlSha256)}</code> — matches the XML` : `<code>${escape(manifest.trustedListSha2Published)}</code> — <strong>deliberately not the digest of this XML</strong>`)}
+</tbody></table>`,
+  });
 }

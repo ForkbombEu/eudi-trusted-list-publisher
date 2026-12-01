@@ -42,9 +42,12 @@ import {
   ICON_SIGNATURE,
 } from "./views/icons.js";
 import { PUBLISHER_VERSION } from "../core/version.js";
-import { displayDate, versionPickerHtml } from "./views/version-picker.js";
+import { displayDate } from "./views/version-picker.js";
 import {
-  brokenBadge,
+  INSPECTOR_VERDICT,
+  trustedListPageHtml,
+} from "./views/trusted-list-page.js";
+import {
   brokenColumnHtml,
   brokenListSectionHtml,
   defectIdsFromFixture,
@@ -52,8 +55,9 @@ import {
 import {
   inspectorPanelHtml,
   fixturePanelHtml,
+  jsonVersionDownloads,
+  JSON_DOWNLOADS_NOTE,
   parseInspectorEvaluation,
-  versionDownloadsHtml,
 } from "./views/inspector-panel.js";
 import {
   inspectorStatusLabel,
@@ -1380,10 +1384,11 @@ export function createWebServer(config: ServerConfig) {
           latest === sequenceNumber,
           fixtureMetadata,
           providers,
-          `${versionPickerHtml(listKey, versions, sequenceNumber)}${brokenListSectionHtml(
+          versions,
+          brokenListSectionHtml(
             defectIdsFromFixture(fixtureMetadata),
             "TS 119 612",
-          )}`,
+          ),
         ),
       ),
     );
@@ -1774,13 +1779,17 @@ ${pageSection(
       const defectIds = defectIdsFromFixture(fixtureMetadata);
       const loteData = await s.loadVersionBytes(listKey, sequence, "lote");
       let entityRows = "";
+      let entityCount = 0;
+      let serviceCount = 0;
       let schemeName = listKey;
       if (loteData) {
         try {
           const doc = JSON.parse(loteData);
           schemeName = loteSchemeName(doc) ?? listKey;
           const entities = doc?.LoTE?.TrustedEntitiesList ?? [];
+          entityCount = entities.length;
           for (const e of entities) {
+            serviceCount += e?.TrustedEntityServices?.length ?? 0;
             const names =
               e?.TrustedEntityInformation?.TEName?.map((n: { value: string }) =>
                 escapeHtml(n.value),
@@ -1805,21 +1814,49 @@ ${pageSection(
           entityRows = `<tr><td colspan="2">Could not parse LoTE</td></tr>`;
         }
       }
+      const evaluation = parseInspectorEvaluation(
+        s.readInspectorEvaluation(listKey, sequence),
+      );
+      const base = `/api/v1/lists/${encodeURIComponent(listKey)}/versions/${sequence}`;
+      const downloads = jsonVersionDownloads(listKey, sequence);
       sendHtml(
         res,
         200,
         page(
           `${schemeName} - Version ${sequence}`,
-          `${pageHero({
-            title: `${escapeHtml(schemeName)}${defectIds.length > 0 ? ` ${brokenBadge()}` : ""}`,
-            description: `<p>Trusted List <span class="data">${escapeHtml(listKey)}</span></p>`,
-          })}
-${versionPickerHtml(listKey, versions, sequence)}
-${brokenListSectionHtml(defectIds)}
-${pageSection(`
-${fixturePanelHtml(fixtureMetadata)}
-<div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
-<div class="card">${panelHead("<h2>List Information</h2>")}
+          trustedListPageHtml({
+            listKey,
+            schemeName,
+            sequenceNumber: sequence,
+            versions,
+            issueDate: manifest.issueDate,
+            nextUpdate: manifest.nextUpdateDate,
+            broken: defectIds.length > 0,
+            brokenSection: brokenListSectionHtml(defectIds),
+            metrics: [
+              { value: String(entityCount), label: "Entities" },
+              { value: String(serviceCount), label: "Services" },
+              {
+                value: manifest.signatureValid ? "Valid" : "Invalid",
+                label: "Signature",
+              },
+              {
+                value:
+                  INSPECTOR_VERDICT[
+                    evaluation?.summary.status ?? "unavailable"
+                  ],
+                label: "Trust Inspector",
+              },
+            ],
+            primaryDownload: downloads[0]!,
+            inspectorHref: `${base}/inspector`,
+            inspector: `${fixturePanelHtml(fixtureMetadata)}${inspectorPanelHtml(evaluation, listKey, sequence)}`,
+            entityCount,
+            entities: entityRows
+              ? `<table class="catalogue-table"><thead><tr><th>Trusted Entity Name (TEName)</th><th>Services</th></tr></thead><tbody>${entityRows}</tbody></table>`
+              : `<p>No trusted entity is recorded in this version.</p>`,
+            details: `
+<h3 class="subsection-heading">List Information</h3>
 <table class="kv-table">
 <tr><th>Trusted List</th><td>${listChip(manifest.listKey)}</td></tr>
 <tr><th>LoTE Identifier</th><td><code>${escapeHtml(manifest.loteIdentifier)}</code></td></tr>
@@ -1829,33 +1866,28 @@ ${fixturePanelHtml(fixtureMetadata)}
 <tr><th>Scheme Operator</th><td>${escapeHtml(manifest.schemeOperatorName)}</td></tr>
 <tr><th>Territory</th><td>${escapeHtml(manifest.territory)}</td></tr>
 <tr><th>Publication Timestamp</th><td>${escapeHtml(manifest.publicationTimestamp)}</td></tr>
-</table></div>
-<div class="card">${panelHead("<h2>Signature &amp; Validation</h2>")}
+</table>
+<h3 class="subsection-heading">Signature &amp; Validation</h3>
 <table class="kv-table">
 <tr><th>Signature Valid</th><td>${manifest.signatureValid ? "&#x2705; Yes" : "&#x274C; No"}</td></tr>
 <tr><th>ETSI Schema Valid</th><td>${manifest.etsiSchemaValid ? "&#x2705; Yes" : "&#x274C; No"}</td></tr>
 <tr><th>Signer Trust</th><td><strong>not evaluated</strong></td></tr>
-</table></div>
-<div class="card">${panelHead("<h2>Signing Certificate</h2>")}
+</table>
+<h3 class="subsection-heading">Signing Certificate</h3>
 <table class="kv-table">
 <tr><th>Subject</th><td>${escapeHtml(manifest.certificateSubject)}</td></tr>
 <tr><th>Issuer</th><td>${escapeHtml(manifest.certificateIssuer)}</td></tr>
 <tr><th>Valid From</th><td>${escapeHtml(manifest.certificateValidFrom)}</td></tr>
 <tr><th>Valid To</th><td>${escapeHtml(manifest.certificateValidTo)}</td></tr>
 <tr><th>SHA-256</th><td><code>${escapeHtml(manifest.signingCertificateSha256)}</code></td></tr>
-</table></div>
-${inspectorPanelHtml(
-  parseInspectorEvaluation(s.readInspectorEvaluation(listKey, sequence)),
-  listKey,
-  sequence,
-)}
-${entityRows ? `<div class="card">${panelHead("<h2>Entities &amp; Services</h2>")}<table class="catalogue-table"><thead><tr><th>Trusted Entity Name (TEName)</th><th>Services</th></tr></thead><tbody>${entityRows}</tbody></table></div>` : ""}
-${versionDownloadsHtml(listKey, sequence)}
-<div class="card">${panelHead("<h2>Artifact Hashes</h2>")}
-<table class="kv-table">
+</table>`,
+            downloads,
+            downloadsNote: JSON_DOWNLOADS_NOTE,
+            hashes: `<table class="kv-table">
 <tr><th>Compact JAdES SHA-256</th><td><code>${escapeHtml(manifest.compactJadesSha256)}</code></td></tr>
 <tr><th>LoTE JSON SHA-256</th><td><code>${escapeHtml(manifest.loteJsonSha256)}</code></td></tr>
-</table></div>`)}`,
+</table>`,
+          }),
         ),
       );
     } catch {
