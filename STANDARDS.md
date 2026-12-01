@@ -17,6 +17,11 @@ describes TS 119 602 and nothing else; `src/core/tsl612/registry.ts` describes
 TS 119 612. One format-aware catalogue names both, so a page states which
 standard and which artifact format a list uses rather than inferring it.
 
+TS 119 602 defines both JSON and XML bindings. This project implements the
+JSON binding with Compact JAdES for all six profiles, Annex H included, and
+does not produce an XML binding for any of them. The XML/XAdES artifacts below
+belong to TS 119 612; they are not a Pub-EAA XML rendition.
+
 ### Normative definitions
 
 1. **TS 119 602 List of Trusted Entities (LoTE)** — implemented, JSON/JAdES.

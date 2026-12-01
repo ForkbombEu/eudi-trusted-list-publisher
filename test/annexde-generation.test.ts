@@ -566,11 +566,11 @@ describe("version page Inspector panel", () => {
     ).not.toBeNull();
   });
 
-  it("offers JSON, Compact JAdES and Inspector report on every version page", () => {
+  it("offers decoded JSON, signed Compact JAdES and Inspector report on every version page", () => {
     const downloads = jsonVersionDownloads("eu_test", 3);
     expect(downloads.map((download) => download.label)).toEqual([
-      "JSON",
-      "Compact JAdES",
+      "Decoded JSON",
+      "Signed Compact JAdES",
       "Inspector report",
       "Publication manifest",
     ]);

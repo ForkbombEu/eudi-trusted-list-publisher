@@ -5,8 +5,12 @@ info:
     API for published TS 119 602 JSON Lists of Trusted Entities: PID Providers
     (Annex D), Wallet Providers (Annex E), WRPAC Providers (Annex F), WRPRC
     Providers (Annex G), Pub-EAA Providers (Annex H), and Registrars and
-    Registers (Annex I). Reading is public; Trusted List creation requires the
-    administrator token.
+    Registers (Annex I). A version's `lote.json` is the decoded LoTE document;
+    its `lote.jades` is the signed Compact JAdES whose payload is that JSON.
+    Validate signatures against the `.jades` artifact. This publisher implements
+    the TS 119 602 JSON binding; the standard also permits XML bindings, but no
+    Pub-EAA XML rendition is produced here. Reading is public; Trusted List
+    creation requires the administrator token.
   version: "0.1.0"
   contact:
     name: Credimi
@@ -77,6 +81,10 @@ paths:
   /api/v1/lists/{listKey}/versions/{sequence}/lote:
     get:
       summary: Download decoded LoTE JSON
+      description: >-
+        The decoded LoTE document for this version, served as application/json.
+        It is the JSON payload covered by the Compact JAdES, but is unsigned on
+        its own: signature validation must use the /signature artifact.
       operationId: getLoteJson
       parameters:
         - name: listKey
@@ -96,7 +104,13 @@ paths:
             application/json: {}
   /api/v1/lists/{listKey}/versions/{sequence}/signature:
     get:
-      summary: Download Compact JAdES signature artifact
+      summary: Download the signed Compact JAdES artifact
+      description: >-
+        The signed ETSI TS 119 602 publication, served as application/jose. It
+        is the compact JWS serialization protected.payload.signature, and its
+        nonempty payload is this version's UTF-8 JSON LoTE. Use this artifact
+        for signature validation; /lote is the decoded payload, not
+        equivalent signed evidence.
       operationId: getSignature
       parameters:
         - name: listKey
@@ -143,8 +157,8 @@ paths:
         The TS 119 612 artifact of one immutable version, served as
         application/vnd.etsi.tsl+xml. Its enveloped XAdES-B-B signature is
         inside the document, so there is no separate signature file. Returns
-        404 for a TS 119 602 list, whose artifacts are the JSON LoTE and its
-        detached Compact JAdES.
+        404 for a TS 119 602 list, whose artifacts are the decoded JSON LoTE
+        and its payload-containing Compact JAdES.
       operationId: getTrustedListXml
       parameters:
         - name: listKey
@@ -218,9 +232,12 @@ paths:
     get:
       summary: Open the current JSON LoTE in the browser
       description: >-
-        Always the newest ETSI TS 119 602 JSON LoTE for this list. It is served
-        inline, rather than as an attachment. Returns 404 for a TS 119 612 XML
-        Trusted List because that standard publishes trusted-list.xml instead.
+        Always the newest ETSI TS 119 602 JSON LoTE for this list, served
+        inline as application/json rather than as an attachment. This is the
+        decoded, unsigned document; signature validation uses the
+        /lists/{listKey}/latest/lote.jades artifact. Returns 404 for a TS 119 612
+        XML Trusted List because that standard publishes trusted-list.xml
+        instead.
       operationId: getLatestLoteJson
       parameters:
         - name: listKey
@@ -240,9 +257,11 @@ paths:
       summary: Open the current Compact JAdES in the browser
       description: >-
         Always the newest ETSI TS 119 602 Compact JAdES for this list. It is
-        served inline as application/jose, rather than as an attachment.
-        Returns 404 for a TS 119 612 XML Trusted List because its signature is
-        enveloped.
+        the signed publication, protected.payload.signature, whose nonempty
+        payload is the UTF-8 JSON LoTE, and it is the artifact to use for
+        signature validation. Served inline as application/jose, rather than as
+        an attachment. Returns 404 for a TS 119 612 XML Trusted List because its
+        signature is enveloped.
       operationId: getLatestLoteJades
       parameters:
         - name: listKey
@@ -278,9 +297,10 @@ paths:
     get:
       summary: Open the XML rendition of a TS 119 602 version, when one exists
       description: >-
-        A TS 119 602 JSON list may have an XML rendition placed beside its
-        artifacts; this publisher does not produce one, so it normally returns
-        404. This is not the TS 119 612 route: an XML Trusted List is served at
+        TS 119 602 permits an XML binding, and a stored JSON list may have an
+        XML rendition placed beside its artifacts; this publisher implements only
+        the JSON binding and does not produce one, so it normally returns 404.
+        This is not the TS 119 612 route: an XML Trusted List is served at
         trusted-list.xml. Add download=1 to save it instead of opening it.
       operationId: getLoteXml
       parameters:

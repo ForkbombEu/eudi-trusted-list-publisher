@@ -28,8 +28,22 @@ actually implements, across two ETSI standards:
 Every family in that table has a working onboarding form, publication path and
 artifact download. Nothing else is listed.
 
-**JAdES signs the JSON artifacts. XAdES signs the XML artifacts.** The two are
-not interchangeable, and the tool never mixes them.
+**JAdES signs the TS 119 602 JSON publications. XAdES signs the TS 119 612 XML
+Trusted Lists.** The two are not interchangeable, and the tool never mixes them.
+
+For a TS 119 602 list the signed publication is the **Compact JAdES** artifact:
+three base64url segments, `protected.payload.signature`, whose nonempty payload
+is the UTF-8 JSON LoTE. It is served as `application/jose` at
+`/lists/<key>/latest/lote.jades` and at the immutable version's `/signature`
+endpoint. The `lote.json` download is the decoded LoTE JSON: it is the document
+the signature covers, but it is unsigned on its own, so signature validation
+must use the Compact JAdES artifact.
+
+TS 119 602 defines both JSON and XML bindings, so the standard permits an XML
+representation of these profiles, Annex H included. **This publisher implements
+only the JSON binding with Compact JAdES for TS 119 602** and produces no
+Pub-EAA XML rendition. The XML/XAdES artifacts it publishes are the separate
+TS 119 612 Trusted Lists.
 
 EAA and QEAA are TS 119 612 _service profiles_, not lists of their own: one XML
 Trusted List may accept EAA services, QEAA services, or both. Pub-EAA (Annex H)
@@ -51,8 +65,8 @@ Create **Registrars and Registers** in the catalogue with scheme territory
 Submit a Registrar at `/onboarding/registrar`, add one or more Registers, then
 approve and publish it in Administration. When its mandate ends, choose
 **Remove Registrar** to publish a cumulative successor without it; prior
-versions remain immutable. Retrieve the JSON LoTE, Compact JAdES signature and
-publication metadata through the existing list/version API.
+versions remain immutable. Retrieve the decoded JSON LoTE, the signed Compact
+JAdES artifact and publication metadata through the existing list/version API.
 
 The publisher does not implement Registrar or Register services, Wallet Relying
 Party registrations, WRPAC/WRPRC issuance, registration databases, Register
@@ -81,8 +95,8 @@ API. It verifies signatures cryptographically but **evaluates no signer trust**:
   Trusted Lists, through one onboarding form per implemented family.
 - **Catalogue and inspect** every published list, its current version and its
   immutable earlier versions.
-- **View and download artifacts**: JSON and Compact JAdES for TS 119 602 lists,
-  signed XML and its `.sha2` digest for TS 119 612 lists.
+- **View and download artifacts**: decoded JSON LoTE and signed Compact JAdES
+  for TS 119 602 lists, signed XML and its `.sha2` digest for TS 119 612 lists.
 - **Inspect manifests, hashes and Trust Inspector evaluations** per version.
 - **Use documented OpenAPI endpoints**, browsable at `/docs`.
 - **Create healthy and intentionally broken lists** from the administration
@@ -373,9 +387,10 @@ JWS; the JAdES Baseline B profile on top of it is this repository's. The
 available JAdES libraries target the full ETSI TS 119 182-1 profile set, and
 these annexes need a narrow one: `x5c` carrying the signer certificate, `typ:
 "JAdES"`, and `iat` as the claimed signing time. **Implements** TS 119 182-1
-Baseline B for a Compact detached signature. **Limitations**: Baseline B only —
-no timestamps, no revocation values, no long-term validation. Tests:
-`test/signing.test.ts`.
+Baseline B for the payload-containing Compact JAdES serialization
+(`protected.payload.signature`), not a detached signature. **Limitations**:
+Baseline B only — no timestamps, no revocation values, no long-term validation.
+Tests: `test/signing.test.ts`.
 
 #### Custom XAdES-B-B and XMLDSig for TS 119 612 XML
 
@@ -482,8 +497,9 @@ renders with no CDN.
 #### Why two publication engines
 
 TS 119 602 and TS 119 612 describe different documents. A LoTE is a JSON object
-with a _detached_ Compact JAdES beside it; a Trust Service Status List is an XML
-document whose XAdES signature is _inside_ it. Their element vocabularies,
+whose signed publication is a Compact JAdES carrying that JSON as its payload; a
+Trust Service Status List is an XML document whose XAdES signature is _inside_
+it. Their element vocabularies,
 presence rules, status vocabularies and integrity artifacts all differ. Merging
 the engines would produce a compiler that constantly asks which standard it is
 serving.
@@ -532,6 +548,21 @@ the previous state into history. For TS 119 612 that history is permanent,
 ordinary republication preserves `StatusStartingTime`, and a superseded status is
 always strictly earlier than the status that replaced it. Every XML version's
 manifest also preserves the list's complete allowed-service-profile selection.
+
+Each TS 119 602 version publishes:
+
+```text
+lote.json           decoded LoTE JSON — the payload the signature covers
+lote.jades          Compact JAdES — protected.payload.signature over lote.json
+manifest.json       format-aware manifest
+inspector.json      Trust Inspector evidence, re-runnable
+fixture.json        negative-fixture evidence, broken versions only
+```
+
+`lote.jades` is the signed publication and the artifact to use for signature
+validation; `lote.json` is the decoded document and is not signed evidence on
+its own. The version API serves them at `/lote` and `/signature`, with stable
+latest URLs ending in `lote.json` and `lote.jades`.
 
 Each TS 119 612 version publishes:
 

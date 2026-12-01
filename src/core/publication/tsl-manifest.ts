@@ -2,10 +2,11 @@
  * The manifest of a published TS 119 612 Trusted List version.
  *
  * It is a different document from the TS 119 602 `Manifest` because it
- * describes a different artifact: one XML file rather than a JSON document and
- * a detached Compact JAdES, and a signature that is part of the file rather
- * than beside it. Both carry `manifestVersion` and a `standard`, so a reader
- * can tell which it is holding without guessing from the fields present.
+ * describes a different artifact: one XML file rather than a JSON LoTE and its
+ * payload-containing Compact JAdES, and a signature that is part of the file
+ * rather than carried by a separate signed publication. Both carry
+ * `manifestVersion` and a `standard`, so a reader can tell which it is holding
+ * without guessing from the fields present.
  */
 import { createHash } from "node:crypto";
 import type { VerifyResult } from "../../xmlsec/index.js";

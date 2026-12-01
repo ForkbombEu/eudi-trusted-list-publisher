@@ -224,12 +224,12 @@ export function jsonVersionDownloads(
   const base = `/api/v1/lists/${encodeURIComponent(listKey)}/versions/${sequence}`;
   return [
     {
-      label: "JSON",
+      label: "Decoded JSON",
       href: `${base}/lote?download=1`,
       fileName: `${listKey}-v${sequence}-lote.json`,
     },
     {
-      label: "Compact JAdES",
+      label: "Signed Compact JAdES",
       href: `${base}/signature?download=1`,
       fileName: `${listKey}-v${sequence}.jades`,
     },
@@ -242,11 +242,15 @@ export function jsonVersionDownloads(
   ];
 }
 
-/** What the TS 119 602 downloads are, so nobody expects XML from a JSON list. */
-export const JSON_DOWNLOADS_NOTE = `<p>JSON is the decoded LoTE. Compact JAdES is the signed
-artifact used for full Inspector validation. The Inspector report is the
-complete stored evaluation. This is an ETSI TS 119 602 list, whose artifact
-format is JSON; XML and XAdES belong to the TS 119 612 Trusted Lists.</p>`;
+/** What the TS 119 602 downloads are, so nobody mistakes decoded JSON for the
+ * signed publication or expects a Pub-EAA XML artifact. */
+export const JSON_DOWNLOADS_NOTE = `<p>The JSON download is the decoded, unsigned
+LoTE. The Compact JAdES download is the signed publication and the artifact to
+use for signature validation: its nonempty payload is that JSON. This publisher
+implements the TS 119 602 JSON binding with Compact JAdES for all six families;
+the standard also permits XML bindings, but no Pub-EAA XML rendition is produced
+here. The XML/XAdES artifacts this publisher serves are its TS 119 612 Trusted
+Lists.</p>`;
 
 function escapeHtml(s: string): string {
   return s

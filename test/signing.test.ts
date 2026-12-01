@@ -144,6 +144,22 @@ describe("sign", () => {
     expect(header["alg"]).toBe("ES256");
   });
 
+  it("carries the complete LoTE JSON as a nonempty payload", async () => {
+    const document = compile(authoringInput).document;
+    const signed = await sign({
+      document,
+      key: testKey,
+      certificatePem: testCertPem,
+    });
+    const parts = signed.compact.split(".");
+    expect(parts[1]).toBeTruthy();
+    const payload = new TextDecoder().decode(
+      Buffer.from(parts[1]!, "base64url"),
+    );
+    expect(payload.length).toBeGreaterThan(0);
+    expect(JSON.parse(payload)).toEqual(document);
+  });
+
   it("serializes as compact JAdES string", async () => {
     const document = compile(authoringInput).document;
     const signed = await sign({

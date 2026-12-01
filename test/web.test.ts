@@ -258,7 +258,9 @@ describe("Web UI", () => {
 
     const missing = await httpGet(xmlApiHref);
     expect(missing.status).toBe(404);
-    expect(missing.body).toContain("This is an ETSI TS 119 602 list");
+    expect(missing.body).toContain(
+      "implements the ETSI TS 119 602 JSON binding",
+    );
 
     writeFileSync(
       store.loteXmlPath(key, sequence!),

@@ -2141,9 +2141,9 @@ ${pageSection(
 
   /**
    * `GET .../xml` — the version's XML rendition. A TS 119 602 list publishes
-   * JSON and a detached Compact JAdES, so the usual answer is 404 saying so
-   * rather than an empty document; the Catalogue only links this when the file
-   * is actually there.
+   * the decoded JSON LoTE and a payload-containing Compact JAdES, so the usual
+   * answer is 404 saying so rather than an empty document; the Catalogue only
+   * links this when the file is actually there.
    */
   function apiVersionXml(
     res: ServerResponse,
@@ -2161,7 +2161,7 @@ ${pageSection(
       sendJson(res, 404, {
         error: "not_found",
         message:
-          "No XML rendition is published for this version. This is an ETSI TS 119 602 list, which publishes the JSON LoTE and its Compact JAdES signature. The TS 119 612 Trusted Lists publish XML at /trusted-list.xml.",
+          "No XML rendition is published for this version. This publisher implements the ETSI TS 119 602 JSON binding: the decoded LoTE is served at /lote and the signed Compact JAdES at /signature, which is the artifact for signature validation. The standard also permits XML bindings, but none is produced here. TS 119 612 Trusted Lists are served as XML at /trusted-list.xml.",
       });
       return;
     }

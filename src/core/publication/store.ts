@@ -590,10 +590,11 @@ export class PublicationStore {
     return join(this.versionDir(listKey, sequenceNumber), "manifest.json");
   }
   /**
-   * XML rendition of a published version, if one exists.
+   * XML rendition of a published TS 119 602 version, if one exists.
    *
-   * This publisher does not produce XML — TS 119 612 and XAdES are out of scope —
-   * so the file is normally absent. It is read, never written, and sits outside
+   * This publisher implements only the JSON binding for TS 119 602 and produces
+   * no XML rendition, so the file is normally absent. TS 119 612 XML is written
+   * by its own store. The file is read, never written here, and sits outside
    * the integrity-checked set: the manifest hashes cover `lote.json` and
    * `lote.jades` only, so an XML rendition placed here is an additional artifact
    * and never evidence about the signed ones.

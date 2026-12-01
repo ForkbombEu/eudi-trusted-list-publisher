@@ -2,8 +2,8 @@
  * Administration and public pages for TS 119 612 Trusted Lists.
  *
  * Same shell, cards, chips and buttons as the TS 119 602 pages. What differs is
- * only what the standard actually has: one XML artifact instead of a JSON
- * document and a detached signature, a service status vocabulary, and a
+ * only what the standard actually has: one XML artifact instead of a JSON LoTE
+ * and its payload-containing Compact JAdES, a service status vocabulary, and a
  * lifecycle action whose wording depends on whether the status was granted or
  * recognised.
  */
