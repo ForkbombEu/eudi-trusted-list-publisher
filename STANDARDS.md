@@ -681,8 +681,9 @@ location, and the local profile schema now checks that placement.
 `json_lote.dates.update_period_days` need dereferencing or an external trust
 decision. They report `not_checked`, and this project does not establish PKIX
 trust. A clean generated list therefore reaches zero `fail` findings while the
-Inspector's overall conformance level stays below `conformant`; that is expected
-and is never reported as conformance.
+Inspector's overall conformance level stays below `conformant`; that is expected.
+The page reports it as **No local failures** with an incomplete overall
+assessment, never as conformance or as a completed assessment.
 
 ## WE BUILD Compatibility Findings
 
@@ -782,7 +783,53 @@ npm run fixtures:verify                      # both TS 119 612 fixture suites
 node scripts/verify-tsl612-acceptance.mjs    # the healthy TS 119 612 flow
 ```
 
-### Unavailable, not applicable and empty responses
+### Local outcome, overall assessment and unavailable responses
+
+`summary.status` records the **local-check outcome** and is retained for API
+compatibility: `pass` means no locally decidable check failed, `fail` means at
+least one did, and `unavailable` means no verdict was obtained. A `pass` is not a
+conformance claim and does not mean the Inspector finished its assessment.
+
+`summary.assessment` separates the two questions explicitly:
+
+| Field               | Values                                          | Meaning                                                                                                                                                                                       |
+| ------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `local`             | `fail`, `no_failures`, `unavailable`            | The local-check outcome alone, mirroring `status`.                                                                                                                                           |
+| `overall`           | `conformant`, `incomplete`, `failed`, `unavailable` | The completeness of the Inspector's assessment.                                                                                                                                          |
+| `incompleteReasons` | strings                                         | The Inspector evidence that prevents a final positive result, in reading order.                                                                                                              |
+
+`overall` is derived from the Inspector's `conformanceLevel` and the status of
+every check, never from the score or from the number of passes:
+
+- `conformant` requires `local: no_failures`, a `conformant` conformance level,
+  and no unresolved check. The page badge reads **Pass**.
+- `incomplete` means **no locally decidable failure**, but the assessment is not
+  final: the conformance level is missing or is `inconclusive`, `not_checked`,
+  `unsupported`, `partially_conformant` or another non-final value, or a check is
+  `not_checked`, `inconclusive`, `unsupported`, `unavailable` or an unrecognised
+  future status. The page badge reads **No local failures**, never Pass. An
+  unresolved trust item is not an approval, and an empty list with unresolved
+  approval history is not a completed assessment — but an incomplete result is
+  not a failure either.
+- `failed` means a locally decidable check failed, or the Inspector reported the
+  conformance level `non_conformant`. The page badge reads **Fail**.
+- `unavailable` means no verdict was obtained (below). The page badge reads
+  **Unavailable**.
+
+Displayed counts name every check status explicitly: `pass`, `fail`, `warn`,
+`notApplicable`, `notChecked`, `unsupported`, `inconclusive`, `unavailable`,
+`unknown` and `total`. A status this publisher does not know is counted as
+`unknown` and displayed, not folded into a silent remainder. Reports written
+before the explicit buckets existed carry `other`; a reader treats it as
+`unknown` because it cannot be split without the stored report.
+
+**Stored evaluations are immutable evidence.** The page derives the assessment at
+read time from the stored summary and report, so historical reports without the
+new field are rendered by their evidence rather than rewritten. For example, the
+stored PubEAA v1 report (`status: pass`, `conformanceLevel: inconclusive`) and the
+WRPAC/WRPRC reports (`status: pass`, `conformanceLevel: not_checked`) both render
+as **No local failures** with the incomplete reasons shown. TS 119 612 reports
+are derived the same way, from their `ts119612` section.
 
 Three answers are all represented as `summary.status: "unavailable"`, with the
 reason in `summary.error`:
@@ -794,8 +841,9 @@ reason in `summary.error`:
 
 **None of them may ever be presented as a pass.** A standard that was not applied
 cannot have been passed, and an artifact that was never assessed has not been
-found conformant. The summary type has only `pass`, `fail` and `unavailable`, so
-there is nowhere for "assessed nothing, looked fine" to be recorded. The
+found conformant. There is nowhere for "assessed nothing, looked fine" to be
+recorded: the zero-checks protection keeps it `unavailable`, and the derivation
+never turns an empty check list into `conformant`. The
 `standardApplicability` block and the detected `artifactKind` are stored beside
 the status so a reader can see why there is no verdict.
 

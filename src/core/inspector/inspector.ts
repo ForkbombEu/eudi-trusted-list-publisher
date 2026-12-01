@@ -20,7 +20,12 @@ const ARTIFACT_PATH = "/api/audit/artifact";
 const TSL_XML_CONTENT_TYPE = "application/vnd.etsi.tsl+xml";
 export const INSPECTOR_EVALUATION_SCHEMA_VERSION = 1;
 
-/** Statuses a single Inspector check can carry. */
+/**
+ * Statuses a single Inspector check can carry. `unavailable` is included
+ * because the Inspector reports checks it could not perform with that status;
+ * a status this union does not name is still counted, in `unknown`, rather than
+ * dropped.
+ */
 export type InspectorCheckStatus =
   | "pass"
   | "fail"
@@ -28,7 +33,49 @@ export type InspectorCheckStatus =
   | "not_applicable"
   | "not_checked"
   | "unsupported"
-  | "inconclusive";
+  | "inconclusive"
+  | "unavailable";
+
+/** One bucket per check status, plus the checks whose status is unrecognised. */
+export interface InspectorCheckCounts {
+  pass: number;
+  fail: number;
+  warn: number;
+  notApplicable: number;
+  notChecked: number;
+  unsupported: number;
+  inconclusive: number;
+  unavailable: number;
+  /** Checks whose status this publisher does not recognise, kept visible. */
+  unknown: number;
+  /** Every check represented by the buckets above. */
+  total: number;
+}
+
+/** The local-check outcome alone. This is what the legacy `status` records. */
+export type InspectorLocalOutcome = "fail" | "no_failures" | "unavailable";
+
+/**
+ * How complete the Inspector's own assessment is. It is never derived from the
+ * number of passes or from the score: `conformant` requires the Inspector's
+ * conformance level to be final and every check to be final too.
+ */
+export type InspectorOverallAssessment =
+  "conformant" | "incomplete" | "failed" | "unavailable";
+
+export interface InspectorAssessment {
+  /** Whether any locally decidable check failed. */
+  local: InspectorLocalOutcome;
+  /**
+   * Whether the Inspector reached a final verdict. `incomplete` means no local
+   * failure was found, but evidence remains unresolved: the conformance level
+   * is not `conformant`, or checks are `not_checked`, `inconclusive`,
+   * `unsupported`, `unavailable` or unrecognised.
+   */
+  overall: InspectorOverallAssessment;
+  /** The Inspector evidence that keeps the assessment from being final. */
+  incompleteReasons: string[];
+}
 
 export type InspectorConformanceLevel =
   | "conformant"
@@ -58,6 +105,11 @@ export type InspectorStandard = "TS 119 602" | "TS 119 612";
 
 export interface InspectorSummary {
   /**
+   * The local-check outcome only, retained for API compatibility. `pass` means
+   * no locally decidable check failed; it is not a claim that the artifact
+   * conforms. Read `assessment.overall` for the completeness of the Inspector's
+   * assessment.
+   *
    * `pass` and `fail` are Inspector verdicts. `unavailable` means no verdict
    * was obtained — the Inspector could not be reached, or it answered without
    * assessing the artifact against the standard that was submitted.
@@ -96,14 +148,15 @@ export interface InspectorSummary {
   detectedArtifactKind?: string;
   conformanceLevel?: InspectorConformanceLevel;
   score?: number | null;
-  counts?: {
-    pass: number;
-    fail: number;
-    warn: number;
-    notApplicable: number;
-    notChecked: number;
-    other: number;
-  };
+  /** Every check the Inspector reported, by status. */
+  counts?: InspectorCheckCounts;
+  /**
+   * Derived at write time so an API reader does not have to re-interpret the
+   * raw report. Historical evaluations lack it; `deriveInspectorAssessment()`
+   * recomputes it from the stored evidence, and views render that derivation
+   * rather than this frozen copy.
+   */
+  assessment?: InspectorAssessment;
   /**
    * Failures the Inspector could decide from the artifact alone. External trust
    * decisions stay out of this list, so a clean list can be recognised without
@@ -176,24 +229,251 @@ function locallyDecidable(check: InspectorCheck): boolean {
   return check.status === "fail" && check.category !== "fetch";
 }
 
-function countChecks(checks: InspectorCheck[]): InspectorSummary["counts"] {
-  const counts = {
+/**
+ * Counts every check explicitly. A status this publisher does not recognise is
+ * counted in `unknown` instead of disappearing into an `other` total, so a
+ * reader can tell that evidence exists which the UI does not know how to name.
+ */
+export function countInspectorChecks(
+  checks: readonly InspectorCheck[],
+): InspectorCheckCounts {
+  const counts: InspectorCheckCounts = {
     pass: 0,
     fail: 0,
     warn: 0,
     notApplicable: 0,
     notChecked: 0,
-    other: 0,
+    unsupported: 0,
+    inconclusive: 0,
+    unavailable: 0,
+    unknown: 0,
+    total: 0,
   };
   for (const check of checks) {
-    if (check.status === "pass") counts.pass += 1;
-    else if (check.status === "fail") counts.fail += 1;
-    else if (check.status === "warn") counts.warn += 1;
-    else if (check.status === "not_applicable") counts.notApplicable += 1;
-    else if (check.status === "not_checked") counts.notChecked += 1;
-    else counts.other += 1;
+    counts.total += 1;
+    switch (String(check?.status ?? "")) {
+      case "pass":
+        counts.pass += 1;
+        break;
+      case "fail":
+        counts.fail += 1;
+        break;
+      case "warn":
+        counts.warn += 1;
+        break;
+      case "not_applicable":
+        counts.notApplicable += 1;
+        break;
+      case "not_checked":
+        counts.notChecked += 1;
+        break;
+      case "unsupported":
+        counts.unsupported += 1;
+        break;
+      case "inconclusive":
+        counts.inconclusive += 1;
+        break;
+      case "unavailable":
+        counts.unavailable += 1;
+        break;
+      default:
+        counts.unknown += 1;
+        break;
+    }
   }
   return counts;
+}
+
+/**
+ * The checks of the section the evaluation was read from.
+ *
+ * A historical report is the evidence of record and is never rewritten, so the
+ * counts are taken from it at read time. A legacy summary that grouped statuses
+ * into `other` cannot be re-split without the report, and that is exactly why
+ * `other` is preserved as `unknown` rather than silently discarded.
+ */
+function reportChecks(
+  report: unknown,
+  standard: InspectorStandard | undefined,
+): InspectorCheck[] | null {
+  if (!isRecord(report) || !isRecord(report.result)) return null;
+  const result = report.result;
+  const sections: readonly string[] =
+    standard === "TS 119 612"
+      ? ["ts119612"]
+      : standard === "TS 119 602"
+        ? ["ts119602"]
+        : ["ts119602", "ts119612"];
+  let empty: InspectorCheck[] | null = null;
+  for (const sectionName of sections) {
+    const section = result[sectionName];
+    if (!isRecord(section) || !Array.isArray(section.checks)) continue;
+    const checks = section.checks as InspectorCheck[];
+    /* Without a stored standard, prefer the section that actually assessed. */
+    if (checks.length > 0) return checks;
+    empty ??= checks;
+  }
+  return empty;
+}
+
+function nonNegativeInteger(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.trunc(value)
+    : 0;
+}
+
+/**
+ * Reads the counts of a stored summary. Evaluations written before the explicit
+ * buckets existed carry `other`; it becomes `unknown`, because the evidence to
+ * split it is not in the summary itself.
+ */
+function storedCounts(
+  raw: InspectorSummary["counts"] | undefined,
+): InspectorCheckCounts | null {
+  if (!isRecord(raw)) return null;
+  const legacyOther = nonNegativeInteger(raw["other"]);
+  const counts: InspectorCheckCounts = {
+    pass: nonNegativeInteger(raw["pass"]),
+    fail: nonNegativeInteger(raw["fail"]),
+    warn: nonNegativeInteger(raw["warn"]),
+    notApplicable: nonNegativeInteger(raw["notApplicable"]),
+    notChecked: nonNegativeInteger(raw["notChecked"]),
+    unsupported: nonNegativeInteger(raw["unsupported"]),
+    inconclusive: nonNegativeInteger(raw["inconclusive"]),
+    unavailable: nonNegativeInteger(raw["unavailable"]),
+    unknown: nonNegativeInteger(raw["unknown"]) + legacyOther,
+    total: 0,
+  };
+  counts.total =
+    counts.pass +
+    counts.fail +
+    counts.warn +
+    counts.notApplicable +
+    counts.notChecked +
+    counts.unsupported +
+    counts.inconclusive +
+    counts.unavailable +
+    counts.unknown;
+  return counts;
+}
+
+export interface DerivedInspectorAssessment {
+  assessment: InspectorAssessment;
+  /** Counts from the stored report when there is one, else from the summary. */
+  counts: InspectorCheckCounts | null;
+}
+
+const NONFINAL_CHECK_LABELS: ReadonlyArray<{
+  key: keyof Pick<
+    InspectorCheckCounts,
+    "notChecked" | "inconclusive" | "unsupported" | "unavailable" | "unknown"
+  >;
+  label: string;
+}> = [
+  { key: "notChecked", label: "not checked" },
+  { key: "inconclusive", label: "inconclusive" },
+  { key: "unsupported", label: "unsupported" },
+  { key: "unavailable", label: "unavailable" },
+  { key: "unknown", label: "with an unrecognised status" },
+];
+
+/**
+ * Separates the local-check outcome from the completeness of the Inspector's
+ * assessment, from the stored evidence alone.
+ *
+ * The overall state is deliberately not derived from the score or from the
+ * number of passes. A final positive result requires the Inspector's own
+ * conformance level to be `conformant` *and* every check to be final: a
+ * `not_checked` trust item is not a certificate-authority approval, and an
+ * empty list with unresolved approval history is not a completed assessment.
+ *
+ * Callers pass the stored `report` when they have it. That is how a historical
+ * evaluation without `assessment`, and a TS 119 612 evaluation written before
+ * this split existed, are read accurately without modifying the stored bytes.
+ */
+export function deriveInspectorAssessment(
+  summary: InspectorSummary,
+  report?: unknown,
+): DerivedInspectorAssessment {
+  const checks = reportChecks(report, summary.standard);
+  const counts = checks
+    ? countInspectorChecks(checks)
+    : storedCounts(summary.counts);
+
+  if (summary.status === "unavailable")
+    return {
+      assessment: {
+        local: "unavailable",
+        overall: "unavailable",
+        incompleteReasons: summary.error ? [summary.error] : [],
+      },
+      counts,
+    };
+
+  const localFailures =
+    summary.status === "fail" ||
+    (summary.locallyDecidableFailures?.length ?? 0) > 0 ||
+    (counts?.fail ?? 0) > 0;
+  const local: InspectorLocalOutcome = localFailures ? "fail" : "no_failures";
+
+  if (localFailures || summary.conformanceLevel === "non_conformant")
+    return {
+      assessment: { local, overall: "failed", incompleteReasons: [] },
+      counts,
+    };
+
+  /*
+    The zero-checks protection, restated at read time. A summary that claims a
+    local pass but carries no check at all did not assess anything, so it cannot
+    even be "incomplete about an assessment": there was none.
+  */
+  if (counts !== null && counts.total === 0)
+    return {
+      assessment: {
+        local,
+        overall: "unavailable",
+        incompleteReasons: [
+          "The Inspector recorded no checks, so no assessment was made.",
+        ],
+      },
+      counts,
+    };
+
+  const reasons: string[] = [];
+  const level = summary.conformanceLevel;
+  if (level === undefined)
+    reasons.push("The Inspector did not record a conformance level.");
+  else if (level !== "conformant")
+    reasons.push(`The Inspector's conformance level is '${level}'.`);
+
+  if (counts === null)
+    reasons.push(
+      "No Inspector checks are stored, so the assessment cannot be confirmed.",
+    );
+  const unresolved = NONFINAL_CHECK_LABELS.filter(
+    ({ key }) => counts !== null && counts[key] > 0,
+  );
+  if (unresolved.length > 0)
+    reasons.push(
+      `Not final: ${unresolved
+        .map(({ key, label }) => `${counts![key]} ${label}`)
+        .join(", ")}.`,
+    );
+
+  if (reasons.length > 0)
+    return {
+      assessment: {
+        local,
+        overall: "incomplete",
+        incompleteReasons: reasons,
+      },
+      counts,
+    };
+
+  return {
+    assessment: { local, overall: "conformant", incompleteReasons: [] },
+    counts,
+  };
 }
 
 export class InspectorClient {
@@ -226,6 +506,11 @@ export class InspectorClient {
         error,
         evaluatedAt,
         inspectorBaseUrl: this.baseUrl,
+        assessment: {
+          local: "unavailable",
+          overall: "unavailable",
+          incompleteReasons: [error],
+        },
       },
     });
 
@@ -322,34 +607,37 @@ export class InspectorClient {
               ? `Trust Inspector ran no ${applicabilityKey} check against this artifact.`
               : null;
 
-    if (noVerdict)
+    if (noVerdict) {
+      const summary: InspectorSummary = {
+        status: "unavailable",
+        error: noVerdict,
+        evaluatedAt,
+        inspectorBaseUrl: this.baseUrl,
+        standard: isXml ? "TS 119 612" : "TS 119 602",
+        ...(request.serviceTypes
+          ? { serviceTypes: [...request.serviceTypes] }
+          : {}),
+        ...(result.standardApplicability
+          ? { standardApplicability: result.standardApplicability }
+          : {}),
+        ...(result.detected?.artifactKind
+          ? { artifactKind: result.detected.artifactKind }
+          : {}),
+        detectedFormat: result.detected?.format,
+        detectedArtifactKind: result.detected?.artifactKind,
+        conformanceLevel: section?.conformanceLevel,
+        counts: countInspectorChecks(checks),
+        locallyDecidableFailures: failures.map(
+          (check) => `${check.id}: ${check.message}`,
+        ),
+      };
+      summary.assessment = deriveInspectorAssessment(summary, body).assessment;
       return {
         schemaVersion: INSPECTOR_EVALUATION_SCHEMA_VERSION,
-        summary: {
-          status: "unavailable",
-          error: noVerdict,
-          evaluatedAt,
-          inspectorBaseUrl: this.baseUrl,
-          standard: isXml ? "TS 119 612" : "TS 119 602",
-          ...(request.serviceTypes
-            ? { serviceTypes: [...request.serviceTypes] }
-            : {}),
-          ...(result.standardApplicability
-            ? { standardApplicability: result.standardApplicability }
-            : {}),
-          ...(result.detected?.artifactKind
-            ? { artifactKind: result.detected.artifactKind }
-            : {}),
-          detectedFormat: result.detected?.format,
-          detectedArtifactKind: result.detected?.artifactKind,
-          conformanceLevel: section?.conformanceLevel,
-          counts: countChecks(checks),
-          locallyDecidableFailures: failures.map(
-            (check) => `${check.id}: ${check.message}`,
-          ),
-        },
+        summary,
         report: body,
       };
+    }
 
     const summary: InspectorSummary = {
       status: failures.length === 0 ? "pass" : "fail",
@@ -371,12 +659,13 @@ export class InspectorClient {
       detectedArtifactKind: result.detected?.artifactKind,
       conformanceLevel: section?.conformanceLevel,
       score: section?.score ?? null,
-      counts: countChecks(checks),
+      counts: countInspectorChecks(checks),
       locallyDecidableFailures: failures.map(
         (check) => `${check.id}: ${check.message}`,
       ),
       mandatoryFailures: section?.mandatoryFailures ?? [],
     };
+    summary.assessment = deriveInspectorAssessment(summary, body).assessment;
     return {
       schemaVersion: INSPECTOR_EVALUATION_SCHEMA_VERSION,
       summary,
@@ -385,9 +674,32 @@ export class InspectorClient {
   }
 }
 
-/** Human-readable label for the version page. */
-export function inspectorStatusLabel(summary: InspectorSummary): string {
-  if (summary.status === "pass") return "Pass";
-  if (summary.status === "fail") return "Fail";
-  return "Unavailable";
+/** The headline label for an assessment, used by the page and metric cards. */
+export function inspectorAssessmentLabel(
+  assessment: InspectorAssessment,
+): string {
+  switch (assessment.overall) {
+    case "conformant":
+      return "Pass";
+    case "failed":
+      return "Fail";
+    case "incomplete":
+      return "No local failures";
+    case "unavailable":
+      return "Unavailable";
+  }
+}
+
+/**
+ * Human-readable label for the version page. When the report is supplied the
+ * assessment is re-derived from it, so a historical evaluation written before
+ * `assessment` existed is labelled by its evidence rather than by `status`.
+ */
+export function inspectorStatusLabel(
+  summary: InspectorSummary,
+  report?: unknown,
+): string {
+  return inspectorAssessmentLabel(
+    deriveInspectorAssessment(summary, report).assessment,
+  );
 }

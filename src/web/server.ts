@@ -43,10 +43,7 @@ import {
 } from "./views/icons.js";
 import { PUBLISHER_VERSION } from "../core/version.js";
 import { displayDate } from "./views/version-picker.js";
-import {
-  INSPECTOR_VERDICT,
-  trustedListPageHtml,
-} from "./views/trusted-list-page.js";
+import { trustedListPageHtml } from "./views/trusted-list-page.js";
 import {
   brokenColumnHtml,
   brokenListSectionHtml,
@@ -1383,7 +1380,7 @@ export function createWebServer(config: ServerConfig) {
           listKey,
           sequenceNumber,
           artifacts.manifest,
-          evaluation?.summary ?? null,
+          evaluation,
           latest === sequenceNumber,
           fixtureMetadata,
           providers,
@@ -1842,10 +1839,9 @@ ${pageSection(
                 label: "Signature",
               },
               {
-                value:
-                  INSPECTOR_VERDICT[
-                    evaluation?.summary.status ?? "unavailable"
-                  ],
+                value: evaluation
+                  ? inspectorStatusLabel(evaluation.summary, evaluation.report)
+                  : "Unavailable",
                 label: "Trust Inspector",
               },
             ],
@@ -2406,7 +2402,10 @@ ${pageSection(
           family: result.entry.family,
           schemeName: result.entry.schemeName,
           sequenceNumber: result.sequenceNumber,
-          inspectorStatus: inspectorStatusLabel(result.inspector.summary),
+          inspectorStatus: inspectorStatusLabel(
+            result.inspector.summary,
+            result.inspector.report,
+          ),
           inspectorProfile: result.inspector.summary.profile,
           inspectorLevel: result.inspector.summary.conformanceLevel,
           defects: result.entry.defects ?? [],

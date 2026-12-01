@@ -8,7 +8,6 @@
  * Inspector verdict and the negative-fixture evidence, which are live state,
  * and for the downloads, which are link cards (DESIGN.md §8, §11).
  */
-import type { InspectorSummary } from "../../core/inspector/inspector.js";
 import { countChip, pageHero, pageSection } from "./layout.js";
 import { brokenBadge } from "./broken-list.js";
 import {
@@ -59,11 +58,6 @@ export interface TrustedListPage {
   /** The artifact hash table. */
   readonly hashes: string;
 }
-
-/** The Trust Inspector verdict as a metric value. */
-export const INSPECTOR_VERDICT: Readonly<
-  Record<InspectorSummary["status"], string>
-> = Object.freeze({ pass: "Pass", fail: "Fail", unavailable: "Unavailable" });
 
 function escape(s: string): string {
   return s

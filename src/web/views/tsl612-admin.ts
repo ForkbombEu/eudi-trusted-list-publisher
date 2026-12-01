@@ -9,19 +9,26 @@
  */
 import { familyChip, listChip } from "./colors.js";
 import {
-  INSPECTOR_VERDICT,
   trustedListPageHtml,
   type TrustedListDownload,
 } from "./trusted-list-page.js";
 import type { PickerVersion } from "./version-picker.js";
-import { fixturePanelHtml } from "./inspector-panel.js";
+import {
+  fixturePanelHtml,
+  inspectorBadgeHtml,
+  inspectorCountsLabel,
+} from "./inspector-panel.js";
 import { countChip, pageHero, pageSection, panelHead } from "./layout.js";
 import { getTslProfile } from "../../core/tsl612/registry.js";
 import type { TslApplicationRecord } from "../../core/tsl612/authoring/application-model.js";
 import type { PublishPreview } from "../../core/tsl612/authoring/application-service.js";
 import type { TrustedListManifest } from "../../core/publication/tsl-manifest.js";
 import type { TslProvider } from "../../core/tsl612/model.js";
-import type { InspectorSummary } from "../../core/inspector/inspector.js";
+import {
+  deriveInspectorAssessment,
+  inspectorStatusLabel,
+  type InspectorEvaluation,
+} from "../../core/inspector/inspector.js";
 
 function escape(value: string): string {
   return value
@@ -235,7 +242,7 @@ export function trustedListVersionHtml(
   listKey: string,
   sequenceNumber: number,
   manifest: TrustedListManifest,
-  inspector: InspectorSummary | null,
+  evaluation: InspectorEvaluation | null,
   isLatest: boolean,
   fixtureMetadataJson: string | null,
   providers: readonly TslProvider[],
@@ -244,24 +251,35 @@ export function trustedListVersionHtml(
 ): string {
   const base = `/api/v1/lists/${encodeURIComponent(listKey)}/versions/${sequenceNumber}`;
   const tsl = manifest.trustedList;
-  const inspectorCard = inspector
-    ? `<div class="card">
-        <p><span class="badge ${inspector.status === "pass" ? "badge-assurance" : inspector.status === "fail" ? "badge-danger" : "badge-neutral"}">${escape(INSPECTOR_VERDICT[inspector.status])}</span></p>
+  const inspector = evaluation?.summary ?? null;
+  const derived = evaluation
+    ? deriveInspectorAssessment(evaluation.summary, evaluation.report)
+    : null;
+  const verdict = evaluation
+    ? inspectorStatusLabel(evaluation.summary, evaluation.report)
+    : "Unavailable";
+  const inspectorCard =
+    inspector && derived
+      ? `<div class="card">
+        <p>${inspectorBadgeHtml(derived.assessment)}</p>
         <table class="kv-table"><tbody>
+          ${row("Local checks", derived.assessment.local === "fail" ? "Locally decidable failures found" : derived.assessment.local === "no_failures" ? "No locally decidable failure" : "Not evaluated")}
+          ${row("Overall assessment", derived.assessment.overall === "conformant" ? "Conformant — the Inspector reports a final conformance level" : derived.assessment.overall === "incomplete" ? "Incomplete — not a conformance or trust claim" : derived.assessment.overall === "failed" ? "Failed" : "Not assessed")}
           ${row("Standard assessed", escape(inspector.standard ?? "not stated"))}
           ${row("Detected artifact", escape(inspector.detectedArtifactKind ?? "not stated"))}
           ${row("TS 119 612 applicability", escape(inspector.standardApplicability?.["ts119612"] ?? "not stated"))}
           ${row("Conformance level", escape(inspector.status === "unavailable" ? "not evaluated" : (inspector.conformanceLevel ?? "not stated")))}
           ${inspector.serviceTypes && inspector.serviceTypes.length > 0 ? row("Service types", inspector.serviceTypes.map((type) => `<code>${escape(type)}</code>`).join("<br>")) : ""}
-          ${inspector.counts ? row("Checks", `${inspector.counts.pass} pass, ${inspector.counts.fail} fail, ${inspector.counts.warn} warn, ${inspector.counts.notApplicable} n/a, ${inspector.counts.notChecked} not checked`) : ""}
+          ${derived.counts ? row("Checks", escape(inspectorCountsLabel(derived.counts))) : ""}
           ${row("Evaluated", escape(inspector.evaluatedAt))}
-          ${row("Inspector", escape(inspector.inspectorBaseUrl))}
+          ${row("Inspector", `<code>${escape(inspector.inspectorBaseUrl)}</code>`)}
         </tbody></table>
         ${inspector.locallyDecidableFailures && inspector.locallyDecidableFailures.length > 0 ? `<ul>${inspector.locallyDecidableFailures.map((f) => `<li>${escape(f)}</li>`).join("")}</ul>` : ""}
+        ${derived.assessment.overall === "incomplete" && derived.assessment.incompleteReasons.length > 0 ? `<p class="field-help">No locally decidable failure was found, but the overall assessment is incomplete: ${escape(derived.assessment.incompleteReasons.join(" "))} This is not a conformance or trust statement.</p>` : ""}
         ${inspector.status === "unavailable" && inspector.error ? `<p class="field-help">${escape(inspector.error)}</p>` : ""}
         </div>`
-    : `<div class="card">
-        <p><span class="badge badge-neutral">Unavailable</span></p>
+      : `<div class="card">
+        <p><span class="badge badge-neutral inspector-status">Unavailable</span></p>
         <p>No evaluation is stored for this version. That is not a conformance claim.</p></div>`;
 
   const providerRows = providers
@@ -314,10 +332,7 @@ export function trustedListVersionHtml(
         value: manifest.signatureValid ? "Valid" : "Invalid",
         label: "Signature",
       },
-      {
-        value: INSPECTOR_VERDICT[inspector?.status ?? "unavailable"],
-        label: "Trust Inspector",
-      },
+      { value: verdict, label: "Trust Inspector" },
     ],
     primaryDownload: downloads[0]!,
     inspectorHref: `${base}/inspector`,

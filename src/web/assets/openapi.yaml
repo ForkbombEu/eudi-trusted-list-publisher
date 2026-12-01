@@ -317,11 +317,19 @@ paths:
         the Compact JAdES for an ETSI TS 119 602 list, the signed XML Trusted
         List for an ETSI TS 119 612 one. A 404 means no evaluation is stored,
         which is reported as Unavailable and is not a statement about
-        conformance. An evaluation whose summary status is unavailable means the
-        Inspector reached no verdict — because it could not be contacted, or
-        because it did not apply the submitted standard to the artifact — and
-        must never be read as a pass. Add view=1 to render it in the browser
-        instead of downloading it.
+        conformance. `summary.status` is the local-check outcome only:
+        `pass` means no locally decidable check failed, not that the artifact
+        conforms. Read `summary.assessment.overall` for the completeness of the
+        Inspector's assessment; `incomplete` covers reports whose conformance
+        level is inconclusive or not checked and is rendered as
+        "No local failures". An evaluation whose status is unavailable means
+        the Inspector reached no verdict — because it could not be contacted,
+        or because it did not apply the submitted standard to the artifact —
+        and must never be read as a pass. Stored evaluations are immutable:
+        the summary's assessment is derived at read time from the stored
+        evidence, so historical reports without the field are still rendered
+        accurately. Add view=1 to render it in the browser instead of
+        downloading it.
       operationId: getInspectorEvaluation
       parameters:
         - name: listKey
@@ -871,14 +879,32 @@ components:
           type: string
           enum: [pass, fail, unavailable]
           description: >-
-            Unavailable means the Inspector could not be reached and is never a
-            conformance statement.
+            The local-check outcome only, retained for API compatibility. Pass
+            means no locally decidable check failed; it is not a conformance
+            claim. Unavailable means the Inspector could not be reached, or it
+            did not apply the submitted standard, and is never a conformance
+            statement. Use `assessment.overall` for the overall completeness.
+        assessment:
+          $ref: "#/components/schemas/InspectorAssessment"
         error:
           type: string
         evaluatedAt:
           type: string
         inspectorBaseUrl:
           type: string
+        standard:
+          type: string
+          enum: ["TS 119 602", "TS 119 612"]
+        standardApplicability:
+          type: object
+          additionalProperties:
+            type: string
+        artifactKind:
+          type: string
+        serviceTypes:
+          type: array
+          items:
+            type: string
         profile:
           type: string
         profileStatus:
@@ -889,11 +915,28 @@ components:
           type: string
         conformanceLevel:
           type: string
+          enum:
+            [
+              conformant,
+              partially_conformant,
+              non_conformant,
+              not_applicable,
+              not_checked,
+              unsupported,
+              inconclusive,
+              fetch_failed,
+              parse_failed,
+            ]
         score:
           type: number
           nullable: true
         counts:
           type: object
+          description: >-
+            Every check the Inspector reported, by status. Unknown future
+            statuses are counted in `unknown` rather than hidden in a combined
+            remainder. Reports written before these buckets existed carry
+            `other`; readers treat it as unknown because it cannot be split.
           properties:
             pass:
               type: integer
@@ -905,7 +948,15 @@ components:
               type: integer
             notChecked:
               type: integer
-            other:
+            unsupported:
+              type: integer
+            inconclusive:
+              type: integer
+            unavailable:
+              type: integer
+            unknown:
+              type: integer
+            total:
               type: integer
         locallyDecidableFailures:
           type: array
@@ -915,6 +966,60 @@ components:
           type: array
           items:
             type: string
+      example:
+        status: pass
+        assessment:
+          local: no_failures
+          overall: incomplete
+          incompleteReasons:
+            - The Inspector's conformance level is 'not_checked'.
+            - "Not final: 7 not checked."
+        evaluatedAt: 2026-11-30T00:00:00Z
+        inspectorBaseUrl: https://trust-inspector.credimi.io
+        standard: TS 119 612
+        conformanceLevel: not_checked
+        counts:
+          pass: 121
+          fail: 0
+          warn: 2
+          notApplicable: 11
+          notChecked: 7
+          unsupported: 0
+          inconclusive: 0
+          unavailable: 0
+          unknown: 0
+          total: 141
+    InspectorAssessment:
+      type: object
+      description: >-
+        The separation between local-check results and the completeness of the
+        Inspector's assessment. It is derived from the Inspector's conformance
+        level and every check status, never from the score or the number of
+        passes. Missing on evaluations stored before this field existed; clients
+        derive it from `status`, `conformanceLevel`, `counts` and `report`.
+        Incomplete never implies failure: an unresolved trust item is not a
+        certificate-authority approval, and a not_checked item is not a defect.
+      properties:
+        local:
+          type: string
+          enum: [fail, no_failures, unavailable]
+        overall:
+          type: string
+          enum: [conformant, incomplete, failed, unavailable]
+        incompleteReasons:
+          type: array
+          description: >-
+            The Inspector evidence that prevents a final positive result, in
+            reading order. Empty unless `overall` is `incomplete` or
+            `unavailable`.
+          items:
+            type: string
+      example:
+        local: no_failures
+        overall: incomplete
+        incompleteReasons:
+          - The Inspector's conformance level is 'inconclusive'.
+          - "Not final: 1 not checked, 1 inconclusive."
     InspectorEvaluation:
       type: object
       properties:

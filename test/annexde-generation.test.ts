@@ -487,7 +487,11 @@ describe("version page Inspector panel", () => {
             warn: 1,
             notApplicable: 15,
             notChecked: 6,
-            other: 0,
+            unsupported: 0,
+            inconclusive: 0,
+            unavailable: 0,
+            unknown: 0,
+            total: 69,
           },
           locallyDecidableFailures: [],
         },
@@ -495,10 +499,13 @@ describe("version page Inspector panel", () => {
       "eu_test",
       2,
     );
-    expect(html).toContain("Pass");
+    expect(html).toContain("No local failures");
+    expect(html).not.toContain(
+      '<span class="badge badge-assurance inspector-status">Pass</span>',
+    );
     expect(html).toContain("Wallet Providers");
     expect(html).toContain("conformant");
-    expect(html).toContain("47 passed, 0 failed");
+    expect(html).toContain("69 checks: 47 passed, 0 failed");
     expect(html).toContain("2026-07-30T10:00:00Z");
     expect(html).toContain("View Inspector report");
     expect(html).toContain("Download Inspector JSON");

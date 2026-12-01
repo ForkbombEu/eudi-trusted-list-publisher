@@ -1,6 +1,9 @@
-import type {
-  InspectorEvaluation,
-  InspectorSummary,
+import {
+  deriveInspectorAssessment,
+  inspectorAssessmentLabel,
+  type InspectorAssessment,
+  type InspectorCheckCounts,
+  type InspectorEvaluation,
 } from "../../core/inspector/inspector.js";
 import { parseFixtureMetadata } from "../../core/defects/fixture-metadata.js";
 import { stageLabel } from "./broken-list.js";
@@ -37,12 +40,70 @@ export function parseInspectorEvaluation(
   }
 }
 
-const STATUS_BADGE: Record<InspectorSummary["status"], string> = {
-  pass: '<span class="badge badge-assurance inspector-status">Pass</span>',
-  fail: '<span class="badge badge-danger inspector-status">Fail</span>',
-  unavailable:
-    '<span class="badge badge-neutral inspector-status">Unavailable</span>',
-};
+const ASSESSMENT_BADGE: Readonly<
+  Record<InspectorAssessment["overall"], string>
+> = Object.freeze({
+  conformant: "badge-assurance",
+  incomplete: "badge-warning",
+  failed: "badge-danger",
+  unavailable: "badge-neutral",
+});
+
+/**
+ * The headline badge. A final positive result reads `Pass`; no local failure
+ * with an incomplete assessment reads `No local failures` and never `Pass`, so
+ * an inconclusive or not-checked report cannot be mistaken for conformance.
+ */
+export function inspectorBadgeHtml(assessment: InspectorAssessment): string {
+  return `<span class="badge ${ASSESSMENT_BADGE[assessment.overall]} inspector-status">${inspectorAssessmentLabel(assessment)}</span>`;
+}
+
+/**
+ * Every check is accounted for. The line names each status, including the
+ * unresolved ones and any status this publisher does not recognise, so no
+ * hidden remainder disappears from the page.
+ */
+export function inspectorCountsLabel(counts: InspectorCheckCounts): string {
+  const parts = [
+    `${counts.pass} passed`,
+    `${counts.fail} failed`,
+    `${counts.warn} warned`,
+    `${counts.notApplicable} not applicable`,
+    `${counts.notChecked} not checked`,
+    `${counts.unsupported} unsupported`,
+    `${counts.inconclusive} inconclusive`,
+    `${counts.unavailable} unavailable`,
+    `${counts.unknown} unrecognised`,
+  ];
+  return `${counts.total} checks: ${parts.join(", ")}`;
+}
+
+const LOCAL_LABEL: Readonly<Record<InspectorAssessment["local"], string>> =
+  Object.freeze({
+    fail: "Locally decidable failures found",
+    no_failures: "No locally decidable failure",
+    unavailable: "Not evaluated",
+  });
+
+const OVERALL_LABEL: Readonly<Record<InspectorAssessment["overall"], string>> =
+  Object.freeze({
+    conformant: "Conformant",
+    incomplete: "Incomplete",
+    failed: "Failed",
+    unavailable: "Not assessed",
+  });
+
+function incompleteNote(assessment: InspectorAssessment): string {
+  if (
+    assessment.overall !== "incomplete" ||
+    assessment.incompleteReasons.length === 0
+  )
+    return "";
+  return `<p class="field-help">No locally decidable failure was found, but the
+  overall assessment is incomplete: ${escapeHtml(
+    assessment.incompleteReasons.join(" "),
+  )} This is not a conformance or trust statement.</p>`;
+}
 
 /**
  * `wallet_providers` reads better as `Wallet Providers`. Acronyms are kept
@@ -83,7 +144,7 @@ export function inspectorPanelHtml(
     return `
 <div class="card">
   <table class="kv-table">
-    <tr><th>Inspector status</th><td>${STATUS_BADGE.unavailable}</td></tr>
+    <tr><th>Inspector verdict</th><td><span class="badge badge-neutral inspector-status">Unavailable</span></td></tr>
     <tr><th>Reason</th><td>No evaluation is stored for this version. It was
     published before external assessment was recorded, or the assessment could
     not be stored.</td></tr>
@@ -94,25 +155,37 @@ export function inspectorPanelHtml(
   }
 
   const summary = evaluation.summary;
-  const counts = summary.counts;
+  const { assessment, counts } = deriveInspectorAssessment(
+    summary,
+    evaluation.report,
+  );
   const failures = summary.locallyDecidableFailures ?? [];
+  const standardLabel = summary.standard ?? "TS 119 602";
+  const overallText =
+    assessment.overall === "conformant"
+      ? "Conformant — the Inspector reports a final conformance level."
+      : assessment.overall === "incomplete"
+        ? "Incomplete — not a conformance or trust claim."
+        : OVERALL_LABEL[assessment.overall];
   const rows = [
-    `<tr><th>Inspector status</th><td>${STATUS_BADGE[summary.status]}</td></tr>`,
+    `<tr><th>Inspector verdict</th><td>${inspectorBadgeHtml(assessment)}</td></tr>`,
     summary.status === "unavailable"
       ? `<tr><th>Reason</th><td>${escapeHtml(summary.error ?? "The Inspector did not answer.")}</td></tr>`
       : "",
+    `<tr><th>Local checks</th><td>${LOCAL_LABEL[assessment.local]}</td></tr>`,
+    `<tr><th>Overall assessment</th><td>${overallText}</td></tr>`,
     `<tr><th>Detected family / profile</th><td>${escapeHtml(profileLabel(summary.profile))}${
       summary.detectedArtifactKind
         ? ` <span class="field-help">(${escapeHtml(summary.detectedArtifactKind)}, ${escapeHtml(summary.detectedFormat ?? "unknown")})</span>`
         : ""
     }</td></tr>`,
-    `<tr><th>TS 119 602 conformance level</th><td>${
+    `<tr><th>${escapeHtml(standardLabel)} conformance level</th><td>${
       summary.status === "unavailable"
         ? "not evaluated"
         : escapeHtml(levelLabel(summary.conformanceLevel))
     }</td></tr>`,
     counts
-      ? `<tr><th>Checks</th><td>${counts.pass} passed, ${counts.fail} failed, ${counts.warn} warned, ${counts.notApplicable} not applicable, ${counts.notChecked} not checked</td></tr>`
+      ? `<tr><th>Checks</th><td>${inspectorCountsLabel(counts)}</td></tr>`
       : "",
     `<tr><th>Evaluated</th><td>${escapeHtml(summary.evaluatedAt)}</td></tr>`,
     `<tr><th>Inspector</th><td><code>${escapeHtml(summary.inspectorBaseUrl)}</code></td></tr>`,
@@ -120,16 +193,18 @@ export function inspectorPanelHtml(
     .filter(Boolean)
     .join("\n");
 
-  const failureList =
-    failures.length > 0
-      ? `<h3>Locally decidable failures</h3><ul class="inspector-failures">${failures
-          .map((failure) => `<li>${escapeHtml(failure)}</li>`)
-          .join("")}</ul>`
-      : summary.status === "pass"
-        ? `<p class="field-help">No locally decidable failure. External trust
-        decisions remain <code>not_checked</code>: this tool does not establish
-        PKIX trust.</p>`
-        : "";
+  let failureList = "";
+  if (failures.length > 0) {
+    failureList = `<h3>Locally decidable failures</h3><ul class="inspector-failures">${failures
+      .map((failure) => `<li>${escapeHtml(failure)}</li>`)
+      .join("")}</ul>`;
+  } else if (assessment.overall === "incomplete") {
+    failureList = incompleteNote(assessment);
+  } else if (assessment.overall === "conformant") {
+    failureList = `<p class="field-help">No locally decidable failure, and the
+    Inspector reports the conformance level <code>conformant</code>. This is the
+    Inspector's verdict, not a trust decision by this publisher.</p>`;
+  }
 
   return `
 <div class="card">

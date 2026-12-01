@@ -1601,11 +1601,15 @@ lists are published for testing and debugging purposes only.
 
 Every version page carries a **Trust Inspector** section, whose verdict is a
 card, and a **Downloads** section.
-The Inspector verdict is a badge — Pass (assurance), Fail (destructive),
-Unavailable (neutral) — because it is the first thing a reader looks for; the
-detected profile, conformance level, check counts, evaluation timestamp and
-Inspector origin follow as key/value rows. Unavailable never renders as
-conformance: the level reads "not evaluated" and the card says why.
+The Inspector verdict is a badge — Pass (assurance), No local failures
+(warning), Fail (destructive), Unavailable (neutral) — because it is the first
+thing a reader looks for; the local-check outcome, overall assessment, detected
+profile, conformance level, check counts, evaluation timestamp and Inspector
+origin follow as key/value rows. Pass requires the Inspector's final conformance
+level; an inconclusive or not-checked assessment reads No local failures and
+states the incomplete evidence, so no local failure is never mistaken for
+conformance. Unavailable never renders as conformance: the level reads "not
+evaluated" and the card says why.
 
 Downloads on a TS 119 602 version page are link cards — JSON, Compact JAdES,
 Inspector report, publication manifest. The wording states which artifact is
@@ -1900,8 +1904,11 @@ underneath. The card also states the TS 119 612 applicability and the artifact
 kind the Inspector detected, so a reader can see *why* there is no verdict.
 
 A standard that was not applied cannot have been passed. This is a design rule,
-not an implementation detail: the summary type has no fourth status, so there is
-nowhere for "assessed nothing, looked fine" to be recorded.
+not an implementation detail: an empty check list stays `unavailable`, and the
+derived overall assessment has no path from "assessed nothing" to `conformant`.
+The same rule keeps an incomplete assessment off the green badge: `status: pass`
+is the local-check outcome only, and the headline reads No local failures until
+the Inspector's conformance level and every check are final.
 
 ---
 

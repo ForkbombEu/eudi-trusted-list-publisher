@@ -111,10 +111,13 @@ SchemeName (for example `EU:Wallet Providers`) with the list key beneath it. A
 **Version** section at the top names the version shown, with its dates, a
 version picker — the latest by default — and four metric cards; Trust
 Inspector, Entities & Services, Details and Downloads follow as sections of
-their own. Every version keeps its permanent URL
-`/lists/<key>/versions/<n>`. The family chips appear on the Catalogue row. The
-**Certificate creation** guide (footer, Resources) has a contents bar linking
-each topic.
+their own. The Trust Inspector card separates the local-check outcome from the
+completeness of the assessment: **Pass** requires a final `conformant` verdict,
+a list with no local failure but an inconclusive or not-checked assessment reads
+**No local failures**, and **Unavailable** means no verdict was reached. Every
+version keeps its permanent URL `/lists/<key>/versions/<n>`. The family chips
+appear on the Catalogue row. The **Certificate creation** guide (footer,
+Resources) has a contents bar linking each topic.
 
 For a TS 119 612 XML list, choose **Create XML Trusted List** in administration.
 The first **List** panel selects EAA, QEAA or both and asks for the Trusted List
@@ -445,14 +448,24 @@ against a live run and always recorded against actuals, never asserted. Tests:
 
 `src/core/inspector/inspector.ts` submits the _signed_ artifact — never a decoded
 one, because half the requirements are signature requirements — and reduces the
-response to a summary while storing the complete report. It reports `pass` only
-when the Inspector actually applied the submitted standard **and** every check it
-could decide locally held. A missing section, a standard reported
-`not_applicable`, an unknown applicability and an empty check list are all
-`unavailable`: no verdict was reached, and a standard that was not applied cannot
-have been passed. **No unsupported conformance claim is made anywhere**: a
-`pass` means "this Inspector found no applicable failure", not "this artifact
-conforms".
+response to a summary while storing the complete report. `summary.status` is
+the **local-check outcome** and is kept for API compatibility: it reports `pass`
+only when the Inspector actually applied the submitted standard **and** every
+check it could decide locally held. That is not a conformance claim: a clean
+PubEAA list reports `pass` while its Inspector conformance level is
+`inconclusive`, and WRPAC/WRPRC lists report `pass` with `not_checked`. The
+summary therefore also carries `assessment.local` (`fail`, `no_failures`,
+`unavailable`) and `assessment.overall` (`conformant`, `incomplete`, `failed`,
+`unavailable`), derived from the conformance level and every check status,
+never from the score. **Pass** is shown only for `conformant`; no local failure
+with an incomplete assessment reads **No local failures**. A missing section, a
+standard reported `not_applicable`, an unknown applicability and an empty check
+list are all `unavailable`: no verdict was reached, and a standard that was not
+applied cannot have been passed. Counts name every check status explicitly;
+reports written before the explicit buckets existed keep their `other` count,
+read as `unknown`. Stored evaluations are never rewritten: pages re-derive the
+assessment from the stored summary and report, so historical reports without the
+new field, including TS 119 612 reports, remain honest.
 
 ### Other information for developers
 
@@ -620,9 +633,11 @@ reason in `error`: the Inspector could not be reached; it reported the submitted
 standard as `not_applicable` or of unknown applicability; or it ran no check at
 all. **None of them may ever be presented as a pass** — a standard that was not
 applied cannot have been passed, and an artifact that was never assessed has not
-been found conformant. A fixture whose mutation prevents classification (the
-invalid-namespace one does) therefore records `unavailable`, not `pass`, and its
-`standardApplicability` and `artifactKind` are kept so a reader can see why.
+been found conformant. Their `assessment.overall` is `unavailable` too, so the
+version page shows the neutral **Unavailable** badge with the reason. A fixture
+whose mutation prevents classification (the invalid-namespace one does) therefore
+records `unavailable`, not `pass`, and its `standardApplicability` and
+`artifactKind` are kept so a reader can see why.
 
 #### Data migration and backward compatibility
 
