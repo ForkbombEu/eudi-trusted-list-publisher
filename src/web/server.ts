@@ -105,6 +105,26 @@ const MIME: Record<string, string> = {
 const DEFAULT_MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ADMIN_COOKIE = "tlp_admin_token";
 
+/**
+ * A LoTE's SchemeName for its page title: the English value, else the first,
+ * else undefined when the optional element is absent or empty.
+ */
+function loteSchemeName(doc: unknown): string | undefined {
+  const names = (
+    doc as {
+      LoTE?: {
+        ListAndSchemeInformation?: {
+          SchemeName?: { lang: string; value: string }[];
+        };
+      };
+    } | null
+  )?.LoTE?.ListAndSchemeInformation?.SchemeName;
+  return (
+    (names?.find((name) => name.lang === "en") ?? names?.[0])?.value ||
+    undefined
+  );
+}
+
 type OnboardingViews = typeof import("./views/onboarding.js");
 type OnboardingFormRenderer = (
   values?: Record<string, string>,
@@ -1319,8 +1339,15 @@ export function createWebServer(config: ServerConfig) {
           trustedListStore.readFixtureMetadata(listKey, newest.sequenceNumber),
         )
       : [];
+    /* The list is titled by its SchemeName; the key stays visible as its identifier. */
+    const schemeName =
+      (newest &&
+        publicationReader.xmlVersion(listKey, newest.sequenceNumber)?.manifest
+          .trustedList.schemeName) ||
+      listKey;
     const body = `${pageHero({
-      title: `${escapeHtml(listKey)}${listDefects.length > 0 ? ` ${brokenBadge()}` : ""}`,
+      title: `${escapeHtml(schemeName)}${listDefects.length > 0 ? ` ${brokenBadge()}` : ""}`,
+      description: `<p>Trusted List <span class="data">${escapeHtml(listKey)}</span></p>`,
     })}
 ${brokenListSectionHtml(listDefects, "TS 119 612")}
 ${pageSection(
@@ -1332,7 +1359,7 @@ ${pageSection(
 </table>`,
   { intro: { title: "Versions", aside: countChip(versions.length) } },
 )}`;
-    sendHtml(res, 200, page(listKey, body));
+    sendHtml(res, 200, page(schemeName, body));
   }
 
   async function serveTrustedListVersion(
@@ -1363,7 +1390,7 @@ ${pageSection(
       res,
       200,
       page(
-        `${listKey} - Version ${sequenceNumber}`,
+        `${artifacts.manifest.trustedList.schemeName || listKey} - Version ${sequenceNumber}`,
         trustedListVersionHtml(
           listKey,
           sequenceNumber,
@@ -1765,15 +1792,31 @@ ${pageSection(
             s.readFixtureMetadata(listKey, latestVersion.sequenceNumber),
           )
         : [];
+      let schemeName = listKey;
+      const latestLote = latestVersion
+        ? await s.loadVersionBytes(
+            listKey,
+            latestVersion.sequenceNumber,
+            "lote",
+          )
+        : null;
+      if (latestLote) {
+        try {
+          schemeName = loteSchemeName(JSON.parse(latestLote)) ?? listKey;
+        } catch {
+          /* An unparseable LoTE keeps the key as the title. */
+        }
+      }
       sendHtml(
         res,
         200,
         page(
-          listKey,
+          schemeName,
           `${pageHero({
-            title: `${escapeHtml(listKey)}${
+            title: `${escapeHtml(schemeName)}${
               listDefects.length > 0 ? ` ${brokenBadge()}` : ""
             }`,
+            description: `<p>Trusted List <span class="data">${escapeHtml(listKey)}</span></p>`,
           })}
 ${brokenListSectionHtml(listDefects)}
 ${pageSection(
@@ -1806,9 +1849,11 @@ ${pageSection(
       }
       const loteData = await s.loadVersionBytes(listKey, sequence, "lote");
       let entityRows = "";
+      let schemeName = listKey;
       if (loteData) {
         try {
           const doc = JSON.parse(loteData);
+          schemeName = loteSchemeName(doc) ?? listKey;
           const entities = doc?.LoTE?.TrustedEntitiesList ?? [];
           for (const e of entities) {
             const names =
@@ -1839,9 +1884,10 @@ ${pageSection(
         res,
         200,
         page(
-          `${listKey} - Version ${sequence}`,
+          `${schemeName} - Version ${sequence}`,
           `${pageHero({
-            title: `${escapeHtml(listKey)} - Version ${sequence}`,
+            title: `${escapeHtml(schemeName)} - Version ${sequence}`,
+            description: `<p>Trusted List <span class="data">${escapeHtml(listKey)}</span></p>`,
           })}
 ${pageSection(`
 ${fixturePanelHtml(s.readFixtureMetadata(listKey, sequence))}

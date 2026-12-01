@@ -328,9 +328,17 @@ describe("Web UI", () => {
   it("aligns JSON list and version headings with the XML presentation", async () => {
     const list = await httpGet(`/lists/${storedKey}`);
     expect(list.status).toBe(200);
+    /*
+      Titled by the published LoTE SchemeName, which compilation prefixes with
+      the scheme territory; the list key stays visible beneath it.
+    */
     expect(list.body).toContain(
-      `<h1 class="section-intro-title" id="page-title">${storedKey}</h1>`,
+      '<h1 class="section-intro-title" id="page-title">EU:Test Wallet Providers</h1>',
     );
+    expect(list.body).toContain(
+      `<p>Trusted List <span class="data">${storedKey}</span></p>`,
+    );
+    expect(list.body).toContain("<title>EU:Test Wallet Providers</title>");
     expect(list.body).not.toContain("chip-standard");
     expect(list.body).not.toContain("hero-facts");
     expect(list.body).not.toContain("Trusted List Family:");
@@ -347,7 +355,10 @@ describe("Web UI", () => {
     const version = await httpGet(`/lists/${storedKey}/versions/1`);
     expect(version.status).toBe(200);
     expect(version.body).toContain(
-      `<h1 class="section-intro-title" id="page-title">${storedKey} - Version 1</h1>`,
+      '<h1 class="section-intro-title" id="page-title">EU:Test Wallet Providers - Version 1</h1>',
+    );
+    expect(version.body).toContain(
+      `<p>Trusted List <span class="data">${storedKey}</span></p>`,
     );
     expect(version.body).not.toContain("chip-standard");
     expect(version.body).not.toContain("hero-facts");

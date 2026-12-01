@@ -1691,7 +1691,11 @@ error: a withdrawn notification is a normal end state, not a failure.
 ### Phase 10 EAA and QEAA
 
 The product now shows two standards. List and version pages are titled by the
-list key alone, with no family, standard or format chips in the hero; the
+list's published **SchemeName** — the English value of a LoTE's `SchemeName`,
+the XML `SchemeName`, both including their territory prefix as published —
+falling back to the list key only when no SchemeName is present. The list key
+stays visible as the hero description (`Trusted List <key>`), set in `.data`.
+There are no family, standard or format chips in the hero; the
 Catalogue row carries the family chips, and the Downloads card names the
 artifacts the version actually has. XML uses `ETSI TS 119 612` and
 `XML / XAdES-B-B`; JSON uses `ETSI TS 119 602` and `JSON / JAdES-B-B`; no page
@@ -1764,9 +1768,9 @@ The latest version says it is also served at the stable
 is an address that does not change.
 
 The XML list page shows no family chips, list-key chip or **Allowed service
-profiles** label under its key title. It shows only its unwrapped versions table, from sequence 1 upward,
+profiles** label under its title. It shows only its unwrapped versions table, from sequence 1 upward,
 matching the JSON list page. It also shows the same **Trust not evaluated**
-notice as the JSON page. Both standards use `{list key} - Version {n}` on
+notice as the JSON page. Both standards use `{SchemeName} - Version {n}` on
 version pages, with the same notice repeated on each version page.
 
 #### Create XML Trusted List

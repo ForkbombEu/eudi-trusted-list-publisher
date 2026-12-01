@@ -284,8 +284,10 @@ export function trustedListVersionHtml(
 </table>`
       : `<p class="field-help">No trusted service providers are recorded in this version.</p>`;
 
+  /* Titled by the list's SchemeName; the key stays visible as its identifier. */
   return `${pageHero({
-    title: `${escape(listKey)} - Version ${sequenceNumber}${manifest.fixture?.fixtureMode === "intentionally-broken" ? ` ${brokenBadge()}` : ""}`,
+    title: `${escape(tsl.schemeName || listKey)} - Version ${sequenceNumber}${manifest.fixture?.fixtureMode === "intentionally-broken" ? ` ${brokenBadge()}` : ""}`,
+    description: `<p>Trusted List <span class="data">${escape(listKey)}</span></p>`,
   })}${pageSection(`
 ${latestNote}
 ${fixturePanelHtml(fixtureMetadataJson)}

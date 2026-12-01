@@ -366,10 +366,23 @@ describe("XML Trusted List creation and publication visibility", () => {
     expect(html).not.toContain("<h2>Versions</h2>");
   });
 
+  it("titles the XML list page by its SchemeName", async () => {
+    const html = await (await get(`/lists/${eaaList()}`)).text();
+    expect(html).toContain(
+      `<h1 class="section-intro-title" id="page-title">${TERRITORY}:EAA Scheme Operator Trusted List</h1>`,
+    );
+    expect(html).toContain(
+      `<p>Trusted List <span class="data">${eaaList()}</span></p>`,
+    );
+  });
+
   it("aligns the XML version page with the shared heading and sections", async () => {
     const html = await (await get(`/lists/${eaaList()}/versions/1`)).text();
     expect(html).toContain(
-      `<h1 class="section-intro-title" id="page-title">${eaaList()} - Version 1</h1>`,
+      `<h1 class="section-intro-title" id="page-title">${TERRITORY}:EAA Scheme Operator Trusted List - Version 1</h1>`,
+    );
+    expect(html).toContain(
+      `<p>Trusted List <span class="data">${eaaList()}</span></p>`,
     );
     expect(html).not.toContain("chip-family--");
     expect(html).not.toContain("hero-facts");
