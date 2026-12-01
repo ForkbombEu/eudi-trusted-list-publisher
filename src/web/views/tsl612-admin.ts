@@ -7,16 +7,10 @@
  * lifecycle action whose wording depends on whether the status was granted or
  * recognised.
  */
-import { familyChip, listChip, listFacts, standardChips } from "./colors.js";
+import { familyChip, listChip } from "./colors.js";
 import { brokenBadge } from "./broken-list.js";
 import { fixturePanelHtml } from "./inspector-panel.js";
-import {
-  countChip,
-  pageHero,
-  pageSection,
-  panelHead,
-  type HeroFact,
-} from "./layout.js";
+import { countChip, pageHero, pageSection, panelHead } from "./layout.js";
 import { getTslProfile } from "../../core/tsl612/registry.js";
 import type { TslApplicationRecord } from "../../core/tsl612/authoring/application-model.js";
 import type { PublishPreview } from "../../core/tsl612/authoring/application-service.js";
@@ -67,10 +61,7 @@ export function tslApplicationRow(record: TslApplicationRecord): string {
 export function tslApplicationsHtml(
   records: readonly TslApplicationRecord[],
 ): string {
-  const hero = pageHero({
-    title: "XML Trusted List applications",
-    facts: listFacts("TS 119 612"),
-  });
+  const hero = pageHero({ title: "XML Trusted List applications" });
   const intro = { title: "Applications", aside: countChip(records.length) };
   if (records.length === 0)
     return `${hero}${pageSection(
@@ -181,15 +172,7 @@ export function tslApplicationDetailHtml(
         </tbody></table></div>`
     : "";
 
-  return `${pageHero({
-    title: escape(record.tspName),
-    facts: [
-      { term: "Family", detail: familyChip(record.family) },
-      { term: "Trusted List", detail: listChip(record.listKey) },
-      { term: "State", detail: tslStateBadge(record.state) },
-      { term: "Standard", detail: standardChips("TS 119 612") },
-    ],
-  })}${pageSection(`
+  return `${pageHero({ title: escape(record.tspName) })}${pageSection(`
 ${notice}
 ${failure}
 
@@ -197,6 +180,9 @@ ${failure}
   ${panelHead("<h2>Application</h2>")}
   <table class="kv-table"><tbody>
     ${row("Application id", `<code>${escape(record.id)}</code>`)}
+    ${row("State", tslStateBadge(record.state))}
+    ${row("Family", familyChip(record.family))}
+    ${row("Trusted List", listChip(record.listKey))}
     ${row("Submitted", escape(record.submittedAt))}
     ${row("TSP legal name", escape(record.tspName))}
     ${row("Registration identifier", `${escape(record.registrationIdentifier)} <span class="field-help">(${escape(record.registrationIdentifierKind === "vat" ? "VAT" : "national register")})</span>`)}
@@ -247,7 +233,6 @@ export function trustedListVersionHtml(
   inspector: InspectorSummary | null,
   isLatest: boolean,
   fixtureMetadataJson: string | null = null,
-  facts: readonly HeroFact[],
   providers: readonly TslProvider[] = [],
 ): string {
   const base = `/api/v1/lists/${encodeURIComponent(listKey)}/versions/${sequenceNumber}`;
@@ -301,7 +286,6 @@ export function trustedListVersionHtml(
 
   return `${pageHero({
     title: `${escape(listKey)} - Version ${sequenceNumber}${manifest.fixture?.fixtureMode === "intentionally-broken" ? ` ${brokenBadge()}` : ""}`,
-    facts,
   })}${pageSection(`
 ${latestNote}
 ${fixturePanelHtml(fixtureMetadataJson)}

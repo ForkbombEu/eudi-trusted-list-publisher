@@ -331,8 +331,8 @@ describe("Web UI", () => {
     expect(list.body).toContain(
       `<h1 class="section-intro-title" id="page-title">${storedKey}</h1>`,
     );
-    expect(list.body).toContain("ETSI TS 119 602");
-    expect(list.body).toContain("JSON / JAdES-B-B");
+    expect(list.body).not.toContain("chip-standard");
+    expect(list.body).not.toContain("hero-facts");
     expect(list.body).not.toContain("Trusted List Family:");
     expect(list.body).toContain("<th>Issue Date</th>");
     expect(list.body).toContain("<th>Next Update</th>");
@@ -349,8 +349,8 @@ describe("Web UI", () => {
     expect(version.body).toContain(
       `<h1 class="section-intro-title" id="page-title">${storedKey} - Version 1</h1>`,
     );
-    expect(version.body).toContain("ETSI TS 119 602");
-    expect(version.body).toContain("JSON / JAdES-B-B");
+    expect(version.body).not.toContain("chip-standard");
+    expect(version.body).not.toContain("hero-facts");
     expect(version.body).not.toContain("Trusted List Family:");
     expect(version.body).toContain(
       "Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.",

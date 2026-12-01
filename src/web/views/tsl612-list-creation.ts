@@ -8,7 +8,7 @@
  * XML distribution URL may be entered explicitly or derived from the deployed
  * origin and the list's stable latest route.
  */
-import { familyChip, listFacts } from "./colors.js";
+import { familyChip } from "./colors.js";
 import { pageHero, pageSection, panelHead } from "./layout.js";
 import { TSL_PROFILE_REGISTRY } from "../../core/tsl612/registry.js";
 import { xmlDefects } from "../../core/tsl612/defects.js";
@@ -126,7 +126,6 @@ export function createTrustedListFormHtml(
 publish its first, empty version. The list becomes selectable on the onboarding
 forms of every service profile it accepts, and version 1 is signed as XAdES-B-B
 and assessed by the Trust Inspector immediately.</p>`,
-    facts: listFacts("TS 119 612"),
   });
 
   return `

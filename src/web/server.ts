@@ -84,7 +84,7 @@ import {
   trustedListVersionHtml,
 } from "./views/tsl612-admin.js";
 import { createTrustedListFormHtml } from "./views/tsl612-list-creation.js";
-import { listChip, listFacts } from "./views/colors.js";
+import { listChip } from "./views/colors.js";
 import { parseInspectorEvaluation as parseTslInspector } from "./views/inspector-panel.js";
 
 const MIME: Record<string, string> = {
@@ -1301,7 +1301,6 @@ export function createWebServer(config: ServerConfig) {
       send404(res);
       return;
     }
-    const summary = await publicationReader.listSummary(listKey);
     const rows = versions
       .map(
         (version) => `
@@ -1314,7 +1313,6 @@ export function createWebServer(config: ServerConfig) {
         </tr>`,
       )
       .join("");
-    const acceptedProfiles = summary?.allowedServiceProfiles ?? [];
     const newest = versions[versions.length - 1];
     const listDefects = newest
       ? defectIdsFromFixture(
@@ -1323,7 +1321,6 @@ export function createWebServer(config: ServerConfig) {
       : [];
     const body = `${pageHero({
       title: `${escapeHtml(listKey)}${listDefects.length > 0 ? ` ${brokenBadge()}` : ""}`,
-      facts: listFacts("TS 119 612", acceptedProfiles),
     })}
 ${brokenListSectionHtml(listDefects, "TS 119 612")}
 ${pageSection(
@@ -1362,14 +1359,6 @@ ${pageSection(
       // Keep the version page available when an intentionally broken XML
       // fixture cannot be parsed into provider details.
     }
-    const summary = await publicationReader.listSummary(listKey);
-    const acceptedProfiles =
-      summary?.allowedServiceProfiles &&
-      summary.allowedServiceProfiles.length > 0
-        ? summary.allowedServiceProfiles
-        : artifacts.manifest.serviceProfiles.allowedServiceProfiles.length
-          ? artifacts.manifest.serviceProfiles.allowedServiceProfiles
-          : [artifacts.manifest.family];
     sendHtml(
       res,
       200,
@@ -1382,7 +1371,6 @@ ${pageSection(
           evaluation?.summary ?? null,
           latest === sequenceNumber,
           trustedListStore.readFixtureMetadata(listKey, sequenceNumber),
-          listFacts("TS 119 612", acceptedProfiles),
           providers,
         ),
       ),
@@ -1768,9 +1756,6 @@ ${pageSection(
         <td><a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="/api/v1/lists/${encodeURIComponent(listKey)}/versions/${String(v.sequenceNumber)}/lote">JSON</a> <a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="/lists/${encodeURIComponent(listKey)}/versions/${String(v.sequenceNumber)}/jades">JAdES</a></td>
       </tr>`;
       }
-      const family = signingConfig
-        ? findSigningConfig(signingConfig, listKey)?.family
-        : undefined;
       const latestVersion = index.versions[index.versions.length - 1];
       const listDefects = latestVersion
         ? defectIdsFromFixture(
@@ -1786,7 +1771,6 @@ ${pageSection(
             title: `${escapeHtml(listKey)}${
               listDefects.length > 0 ? ` ${brokenBadge()}` : ""
             }`,
-            facts: listFacts("TS 119 602", family ? [family] : []),
           })}
 ${brokenListSectionHtml(listDefects)}
 ${pageSection(
@@ -1848,9 +1832,6 @@ ${pageSection(
           entityRows = `<tr><td colspan="2">Could not parse LoTE</td></tr>`;
         }
       }
-      const family = signingConfig
-        ? findSigningConfig(signingConfig, listKey)?.family
-        : undefined;
       sendHtml(
         res,
         200,
@@ -1858,7 +1839,6 @@ ${pageSection(
           `${listKey} - Version ${sequence}`,
           `${pageHero({
             title: `${escapeHtml(listKey)} - Version ${sequence}`,
-            facts: listFacts("TS 119 602", family ? [family] : []),
           })}
 ${pageSection(`
 ${fixturePanelHtml(s.readFixtureMetadata(listKey, sequence))}
@@ -3111,10 +3091,6 @@ ${pageSection(`
             title: "Intentionally broken Trusted List created",
             actions: `<a class="btn btn-lg btn-on-primary" href="/lists/${encodeURIComponent(result.listKey)}">Open the Trusted List</a>
 <a class="btn btn-lg btn-outline-on-primary" href="/api/v1/lists/${encodeURIComponent(result.listKey)}/versions/${result.sequenceNumber}/trusted-list.xml">Download the XML</a>`,
-            facts: [
-              { term: "Trusted List", detail: listChip(result.listKey) },
-              ...listFacts("TS 119 612"),
-            ],
           })}
 ${brokenListSectionHtml(result.fixture.selectedDefects, "TS 119 612")}
 ${pageSection(fixturePanelHtml(JSON.stringify(result.fixture)), {

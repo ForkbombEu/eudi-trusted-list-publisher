@@ -343,14 +343,13 @@ describe("XML Trusted List creation and publication visibility", () => {
     expect(row).toContain('class="chip-group"');
   });
 
-  it("renders accepted profiles without repeating the list key as a chip", async () => {
+  it("renders the versions table without profile or list-key chips", async () => {
     const html = await (await get(`/lists/${combinedList()}`)).text();
-    expect(html).toContain("chip-family--eaa");
-    expect(html).toContain("chip-family--qeaa");
+    /* Family, standard and format chips belong to the Catalogue row only. */
+    expect(html).not.toContain("chip-family--");
     expect(html).not.toContain("chip-list--");
+    expect(html).not.toContain("hero-facts");
     expect(html).not.toContain("Allowed service profiles:");
-    expect(html).toContain("ETSI TS 119 612");
-    expect(html).toContain("XML / XAdES-B-B");
     expect(html).toContain("<th>Issue Date</th>");
     expect(html).toContain("<th>Next Update</th>");
     expect(html).toContain("<th>Signature</th>");
@@ -372,9 +371,8 @@ describe("XML Trusted List creation and publication visibility", () => {
     expect(html).toContain(
       `<h1 class="section-intro-title" id="page-title">${eaaList()} - Version 1</h1>`,
     );
-    expect(html).toContain("chip-family--eaa");
-    expect(html).toContain("ETSI TS 119 612");
-    expect(html).toContain("XML / XAdES-B-B");
+    expect(html).not.toContain("chip-family--");
+    expect(html).not.toContain("hero-facts");
     expect(html).toContain(
       "Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.",
     );
@@ -526,8 +524,7 @@ describe("a combined-profile XML list after onboarding", () => {
     writeFileSync(manifestPath, `${JSON.stringify(legacyManifest, null, 2)}\n`);
 
     const listHtml = await (await get(`/lists/${combinedList()}`)).text();
-    expect(listHtml).toContain("chip-family--eaa");
-    expect(listHtml).toContain("chip-family--qeaa");
+    expect(listHtml).not.toContain("chip-family--");
     expect(listHtml).not.toContain("chip-list--");
     expect(listHtml).not.toContain("Allowed service profiles:");
     expect(listHtml.indexOf(`/versions/1`)).toBeLessThan(
@@ -965,8 +962,6 @@ describe("intentionally broken XML Trusted Lists", () => {
     expect(version).toContain("Expected local failures");
     expect(version).toContain("local.freshness");
     expect(version).toContain("before signing");
-    expect(version).toContain("ETSI TS 119 612");
-    expect(version).toContain("XML / XAdES-B-B");
   });
 
   it("still serves the broken artifact and its digest", async () => {

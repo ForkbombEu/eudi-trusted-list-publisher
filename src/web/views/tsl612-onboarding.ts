@@ -11,7 +11,7 @@
  * the form shows it read-only once a list is chosen; asking again would invite
  * two country values that disagree.
  */
-import { listChip, listFacts } from "./colors.js";
+import { listChip } from "./colors.js";
 import {
   CERTIFICATE_FIELD_LABEL,
   CERTIFICATE_GUIDE_PATH,
@@ -160,7 +160,6 @@ function trustedListForm(
   const hero = pageHero({
     title: escape(copy.title),
     description: `<p>${escape(copy.lead)}</p>`,
-    facts: listFacts("TS 119 612", [copy.family]),
   });
 
   return `

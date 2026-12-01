@@ -106,10 +106,9 @@ docs**. In the Catalogue's **Trusted List Family** column, an XML list accepting
 both EAA and QEAA displays both family chips with a small gap. The **Trusted
 List** column names the list as plain text in its family's colour, so only the
 family column carries a filled chip.
-List pages use the list key as their title and state, in the header's fact
-strip, the family or accepted profiles, the ETSI standard and the artifact
-format; the versions table follows. Version pages use `<list-key> - Version <n>`
-and carry the same facts; XML histories run from sequence 1 upward. The
+List pages use the list key as their title, followed by the versions table.
+Version pages use `<list-key> - Version <n>`; XML histories run from sequence 1
+upward. The family chips appear on the Catalogue row. The
 **Certificate creation** guide (footer, Resources) has a contents bar linking
 each topic.
 

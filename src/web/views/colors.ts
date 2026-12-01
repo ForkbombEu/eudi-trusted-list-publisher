@@ -2,7 +2,6 @@ import {
   LIST_FAMILIES,
   type FamilyKey,
 } from "../../core/authoring/list-family-catalogue.js";
-import type { HeroFact } from "./layout.js";
 
 /**
  * Colour coding for Trusted List Families and for individual Trusted Lists.
@@ -104,50 +103,4 @@ export function listChip(listKey: string): string {
   return `<span class="chip chip-list ${listColorClass(listKey)}">${escape(
     listKey,
   )}</span>`;
-}
-
-/** The two standards this publisher produces, by their ETSI number. */
-export type ListStandard = "TS 119 602" | "TS 119 612";
-
-const ARTIFACT_FORMATS: Readonly<Record<ListStandard, string>> = Object.freeze({
-  "TS 119 602": "JSON / JAdES-B-B",
-  "TS 119 612": "XML / XAdES-B-B",
-});
-
-function standardChip(standard: ListStandard): string {
-  return `<span class="chip chip-standard">ETSI ${standard}</span>`;
-}
-
-function formatChip(standard: ListStandard): string {
-  return `<span class="chip chip-format">${ARTIFACT_FORMATS[standard]}</span>`;
-}
-
-/** The standard and its artifact format as one chip group, for a single fact. */
-export function standardChips(standard: ListStandard): string {
-  return `<span class="chip-group">${standardChip(standard)}${formatChip(standard)}</span>`;
-}
-
-/**
- * The hero fact strip of a list, version or form page: its families, its
- * standard and its artifact format. The caller states the standard, so no page
- * infers a format from a family name.
- */
-export function listFacts(
-  standard: ListStandard,
-  families: readonly string[] = [],
-): HeroFact[] {
-  const facts: HeroFact[] = [];
-  if (families.length > 0) {
-    facts.push({
-      term: families.length > 1 ? "Families" : "Family",
-      detail: `<span class="chip-group">${families
-        .map((family) => familyChip(family))
-        .join("")}</span>`,
-    });
-  }
-  facts.push(
-    { term: "Standard", detail: standardChip(standard) },
-    { term: "Format", detail: formatChip(standard) },
-  );
-  return facts;
 }

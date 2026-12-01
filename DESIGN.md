@@ -1438,20 +1438,19 @@ The hero band never touches the footer: even an error page has a section after
 it. Flow-card icons are inline Lucide SVGs at 1.5px stroke, in
 `src/web/views/icons.ts`, so no page makes a third-party request.
 
-**Landing pages use all five hero parts.** The Catalogue (the home page) and the
-onboarding page each carry two actions, a meta line (licence, the release
-version from `src/core/version.ts`, and on the Catalogue the newest issue date
-in `DD/MM/YYYY`), three flow cards and a four-fact strip. The Catalogue's main
-action is **Start an application** when the data-collection GUI is enabled and
-**Browse the lists** (to the `#lists` section) when it is not, so the hero never
-links to a route that is not served.
+**Only the Catalogue uses all five hero parts.** It is the tool's one landing
+page: two actions, a meta line (licence, the release version from
+`src/core/version.ts`, and the newest issue date in `DD/MM/YYYY`), three flow
+cards and a four-fact strip. Its main action is **Start an application** when the
+data-collection GUI is enabled and **Browse the lists** (to the `#lists` section)
+when it is not, so the hero never links to a route that is not served.
 
-**List, version and XML form pages state their family, standard and format in
-the fact strip** — `listFacts()` in `colors.ts` — rather than in the meta line,
-which is reserved for licence, version and dates. A page whose result has a
-next step adds hero actions: the API documentation (open the reference,
-download `openapi.yaml`) and the intentionally broken list confirmation (open
-the list, download the XML).
+**Every other page is operational: the intro, and actions where the page has a
+next step.** No meta line, flow cards, fact strip or chips appear in its hero.
+The onboarding page offers **Choose a family** and **Create a certificate**; the
+API documentation offers opening the reference and downloading
+`openapi.yaml`; the intentionally broken list confirmation offers opening the
+list and downloading the XML.
 
 **Sections that hold one distinct group open with a section intro**: the
 Catalogue's Trusted Lists and the list pages' Versions, each with a count chip;
@@ -1687,12 +1686,14 @@ error: a withdrawn notification is a normal end state, not a failure.
 
 ### Phase 10 EAA and QEAA
 
-The product now shows two standards. Every list and version page states its
-family/profile chips, standard and artifact-format chips in its hero fact
-strip, under its key-first title. XML uses `ETSI TS 119 612` and
-`XML / XAdES-B-B`; JSON uses `ETSI TS 119 602` and `JSON / JAdES-B-B`. The
-caller of `listFacts()` states the standard; no page infers a format from a
-family name, which is how a page ends up promising JSON for an XML list.
+The product now shows two standards. List and version pages are titled by the
+list key alone, with no family, standard or format chips in the hero; the
+Catalogue row carries the family chips, and the Downloads card names the
+artifacts the version actually has. XML uses `ETSI TS 119 612` and
+`XML / XAdES-B-B`; JSON uses `ETSI TS 119 602` and `JSON / JAdES-B-B`; no page
+infers a format from a family name, which is how a page ends up promising JSON
+for an XML list. The XML application review page states the application's
+state, family and Trusted List as rows of its Application card.
 
 EAA and QEAA take two adjacent hues in the existing chip palette, 145 and 175,
 the same sibling treatment WRPAC and WRPRC already have at 25 and 345: related
@@ -1758,9 +1759,8 @@ The latest version says it is also served at the stable
 `/lists/<key>/latest/trusted-list.xml` and `.sha2` URLs, so a reader knows there
 is an address that does not change.
 
-The XML list page states its accepted EAA/QEAA families in its hero fact strip,
-without repeating the list-key chip or an **Allowed service profiles**
-label. It then shows only its unwrapped versions table, from sequence 1 upward,
+The XML list page shows no family chips, list-key chip or **Allowed service
+profiles** label under its key title. It shows only its unwrapped versions table, from sequence 1 upward,
 matching the JSON list page. It also shows the same **Trust not evaluated**
 notice as the JSON page. Both standards use `{list key} - Version {n}` on
 version pages, with the same notice repeated on each version page.

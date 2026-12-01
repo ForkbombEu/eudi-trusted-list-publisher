@@ -5,12 +5,6 @@ import {
   CERTIFICATE_GUIDE_PATH,
 } from "./certificate-guide.js";
 import { countChip, pageHero, pageSection, panelHead } from "./layout.js";
-import {
-  ICON_BADGE_CHECK,
-  ICON_CLIPBOARD_LIST,
-  ICON_SHIELD_CHECK,
-} from "./icons.js";
-import { PUBLISHER_VERSION } from "../../core/version.js";
 
 export function onboardingCatalogueHtml(): string {
   let cards = "";
@@ -34,7 +28,7 @@ export function onboardingCatalogueHtml(): string {
     </div>`;
   }
 
-  /* The onboarding page is a landing page: its hero carries all five parts (DESIGN.md §8). */
+  /* An operational page (DESIGN.md §8): the intro and its actions only. */
   const hero = pageHero({
     title: "Trusted List onboarding",
     description: `<p>Apply to be listed as a trusted entity in a TS 119 602
@@ -44,33 +38,6 @@ Trusted List, signed as Compact JAdES and published as a new immutable
 version.</p>`,
     actions: `<a class="btn btn-lg btn-on-primary" href="#families">Choose a family</a>
 <a class="btn btn-lg btn-outline-on-primary" href="${CERTIFICATE_GUIDE_PATH}">Create a certificate</a>`,
-    meta: `Open source · Apache-2.0 · <span class="data">v${PUBLISHER_VERSION}</span>`,
-    flow: [
-      {
-        icon: ICON_CLIPBOARD_LIST,
-        title: "Application",
-        detail: "Entity · services · PEM certificate",
-      },
-      {
-        icon: ICON_SHIELD_CHECK,
-        title: "Review",
-        detail: "Scheme operator, or auto-approval per list",
-      },
-      {
-        icon: ICON_BADGE_CHECK,
-        title: "Publication",
-        detail: "New immutable version · JAdES-B-B · XAdES-B-B",
-      },
-    ],
-    facts: [
-      {
-        term: "Families",
-        detail: `${LIST_FAMILIES.filter((f) => f.enabled && f.onboardingRoute !== undefined).length} open for applications`,
-      },
-      { term: "Standards", detail: "ETSI TS 119 602 · TS 119 612" },
-      { term: "Approval", detail: "Scheme operator or auto-approval" },
-      { term: "Private key", detail: "Never uploaded" },
-    ],
   });
 
   return `
