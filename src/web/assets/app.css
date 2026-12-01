@@ -498,7 +498,7 @@ a:has(.list-name) {
 }
 
 /*
-  The Open cell holds one small button per available artifact, on a single line
+  The Latest Files cell holds one small button per available artifact, on a single line
   at the right edge, so the last column reads as actions rather than as data. It
   stays a table cell — the responsive rule below scrolls the whole table, and a
   flex cell would fall out of that.

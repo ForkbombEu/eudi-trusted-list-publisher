@@ -219,11 +219,11 @@ describe("Web UI", () => {
   });
 
   /*
-    The Open column offers the artifacts a version actually has. XML is not
+    The Latest Files column offers the artifacts a version actually has. XML is not
     produced by this publisher, so the link must be absent until an XML rendition
     exists beside the version rather than offered as a dead link.
   */
-  it("offers JSON and JAdES in the catalogue Open column, and XML only when present", async () => {
+  it("offers JSON and JAdES in the catalogue Latest Files column, and XML only when present", async () => {
     const key = await storePublication();
     const store = new PublicationStore({ publicationDir: pubDir });
     const sequence = store.getHighestStoredSequence(key);
@@ -235,7 +235,8 @@ describe("Web UI", () => {
     const xmlApiHref = `/api/v1/lists/${key}/versions/${sequence}/xml`;
 
     const before = await httpGet("/");
-    expect(before.body).toContain("<th>Open</th>");
+    expect(before.body).toContain("<th>Versions</th>");
+    expect(before.body).toContain("<th>Latest Files</th>");
     expect(before.body).toContain(`href="${jsonHref}">JSON<`);
     expect(before.body).toContain(`href="${jadesHref}">JAdES<`);
     expect(before.body).toContain(

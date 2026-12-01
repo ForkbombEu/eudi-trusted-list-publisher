@@ -1648,9 +1648,12 @@ mandated by the Responsible Member State, and losing the mandate removes the
 entity from the next version rather than marking it withdrawn. The profiles
 publish no service status, so the meaning of approval has to be stated in words.
 
-### Catalogue Open column
+### Catalogue Versions and Latest Files columns
 
-The Catalogue's last column is **Open** and holds one small button per artifact
+The Catalogue's **Versions** column counts the list's published versions;
+sequence numbers need not be contiguous, so it is a count, not the latest
+sequence number, which the list page names. The last column is **Latest
+Files** and holds one small button per artifact
 the latest version actually has. A TS 119 602 row offers **JSON** always and
 **XML** only when an `lote.xml` rendition sits beside that version, which this
 publisher does not produce. A TS 119 612 row offers **XML**, which is its only

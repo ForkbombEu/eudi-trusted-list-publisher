@@ -1647,7 +1647,7 @@ ${pageSection(
       for (const key of keys) {
         /*
           An XML Trusted List has no JSON index. It is rendered from its own
-          manifest, with the Open column offering XML rather than JSON, so the
+          manifest, with the Latest Files column offering XML rather than JSON, so the
           Catalogue never promises an artifact the list does not have.
         */
         if (publicationReader.formatOf(key) === "xml") {
@@ -1675,7 +1675,7 @@ ${pageSection(
       <tr${xmlDefectIds.length > 0 ? ' class="catalogue-row-broken"' : ""}>
         <td><a href="/lists/${escapeHtml(key)}">${listPlainName(key, catalogueFamilies)}</a></td>
         <td>${catalogueFamilies.length > 0 ? `<span class="chip-group">${catalogueFamilies.map((family) => familyChip(family)).join("")}</span>` : "&mdash;"}</td>
-        <td>${escapeHtml(String(newest.sequenceNumber))}</td>
+        <td>${versions.length}</td>
         <td>${escapeHtml(newest.issueDate)}</td>
         <td>${escapeHtml(newest.nextUpdateDate)}</td>
         <td>${newest.signatureValid ? "&#x2705; valid" : "&#x274C; invalid"}</td>
@@ -1707,7 +1707,7 @@ ${pageSection(
       <tr${defectIds.length > 0 ? ' class="catalogue-row-broken"' : ""}>
         <td><a href="/lists/${escapeHtml(key)}">${listPlainName(key, family)}</a></td>
         <td>${family ? familyChip(family) : "&mdash;"}</td>
-        <td>${escapeHtml(String(latest.sequenceNumber))}</td>
+        <td>${index.versions.length}</td>
         <td>${escapeHtml(latest.issueDate)}</td>
         <td>${escapeHtml(latest.nextUpdateDate)}</td>
         <td>${latest.signatureValid ? "&#x2705; valid" : "&#x274C; invalid"}</td>
@@ -1726,7 +1726,7 @@ ${pageSection(
   `
 <div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
 <table class="catalogue-table">
-<thead><tr><th>Trusted List</th><th>Trusted List Family</th><th>Latest Seq</th><th>Issue Date</th><th>Next Update</th><th>Signature</th><th>Broken</th><th>Open</th></tr></thead>
+<thead><tr><th>Trusted List</th><th>Trusted List Family</th><th>Versions</th><th>Issue Date</th><th>Next Update</th><th>Signature</th><th>Broken</th><th>Latest Files</th></tr></thead>
 <tbody>${rows}</tbody>
 </table>
 <script>
