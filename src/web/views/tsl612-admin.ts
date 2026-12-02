@@ -22,7 +22,10 @@ import { countChip, pageHero, pageSection, panelHead } from "./layout.js";
 import { failureDetailsHtml } from "./failure-details.js";
 import { getTslProfile } from "../../core/tsl612/registry.js";
 import type { TslApplicationRecord } from "../../core/tsl612/authoring/application-model.js";
-import type { PublishPreview } from "../../core/tsl612/authoring/application-service.js";
+import type {
+  ProviderCountryProblem,
+  PublishPreview,
+} from "../../core/tsl612/authoring/application-service.js";
 import type { TrustedListManifest } from "../../core/publication/tsl-manifest.js";
 import type { TslProvider } from "../../core/tsl612/model.js";
 import {
@@ -72,26 +75,132 @@ export function tslApplicationRow(record: TslApplicationRecord): string {
     </tr>`;
 }
 
+/** A configured XML Trusted List whose current version needs a correction. */
+export interface TslListNeedingCorrection {
+  readonly listKey: string;
+  readonly problems: number;
+}
+
 export function tslApplicationsHtml(
   records: readonly TslApplicationRecord[],
+  needingCorrection: readonly TslListNeedingCorrection[] = [],
 ): string {
   const hero = pageHero({ title: "XML Trusted List applications" });
   const intro = { title: "Applications", aside: countChip(records.length) };
+  /* A list the country-code rule refuses cannot publish again until corrected. */
+  const corrections =
+    needingCorrection.length === 0
+      ? ""
+      : `<div class="notice notice-warning">
+  <p>These Trusted Lists publish a TSP country that is not a clause 5.1.5(a) code. No new version can be published until it is corrected.</p>
+  <ul>${needingCorrection
+    .map(
+      (entry) =>
+        `<li>${listChip(entry.listKey)} — ${entry.problems} value${entry.problems === 1 ? "" : "s"} · <a href="/admin/xml-lists/${encodeURIComponent(entry.listKey)}/country-correction">Correct country codes</a></li>`,
+    )
+    .join("")}</ul>
+</div>`;
   if (records.length === 0)
     return `${hero}${pageSection(
       `
+${corrections}
 <p>No EAA or QEAA application has been submitted yet.</p>
 `,
       { intro },
     )}`;
   return `${hero}${pageSection(
     `
+${corrections}
 <table class="catalogue-table">
   <thead><tr><th>Id</th><th>Family</th><th>Trusted List</th><th>TSP</th><th>State</th><th>Submitted</th></tr></thead>
   <tbody>${records.map(tslApplicationRow).join("")}</tbody>
 </table>
 `,
     { intro },
+  )}`;
+}
+
+export interface ProviderCountryCorrectionPageInput {
+  readonly listKey: string;
+  readonly problems: readonly ProviderCountryProblem[];
+  /** Codes offered in the selector: the clause 5.1.5(a) set. */
+  readonly countryCodes: readonly string[];
+  readonly message?: string;
+  readonly warning?: string;
+  readonly error?: string;
+  readonly findings?: readonly string[];
+  readonly inspector?: InspectorSummary;
+}
+
+/**
+ * The administrator action that corrects carried-over TSP CountryName values.
+ * Each value needs an explicit selection: nothing is preselected or guessed.
+ */
+export function providerCountryCorrectionHtml(
+  input: ProviderCountryCorrectionPageInput,
+): string {
+  const notice = input.message
+    ? `<div class="notice notice-info">${escape(input.message)}</div>`
+    : "";
+  const warning = input.warning
+    ? `<div class="notice notice-warning">${escape(input.warning)}</div>`
+    : "";
+  const failure = input.error
+    ? `<div class="notice notice-warning">${escape(input.error)}</div>
+${failureDetailsHtml({
+  ...(input.findings ? { findings: input.findings } : {}),
+  ...(input.inspector ? { inspector: input.inspector } : {}),
+})}`
+    : "";
+  const options = input.countryCodes
+    .map((code) => `<option value="${escape(code)}">${escape(code)}</option>`)
+    .join("");
+  const action = `/admin/xml-lists/${encodeURIComponent(input.listKey)}/country-correction`;
+  const body =
+    input.problems.length === 0
+      ? `<p>Every TSP country in the current version is a clause 5.1.5(a) code. Nothing needs correcting.</p>`
+      : `<form method="post" action="${action}"
+      onsubmit="return confirm('This publishes a new immutable version with the selected country codes. Continue?')">
+  <p class="field-help">Clause 5.4.3.1 requires the TSP postal address CountryName to be a two-character code in accordance with clause 5.1.5(a): ISO 3166-1 alpha-2, with UK for the United Kingdom, EL for Greece and EU for Union-scoped values. Select each code yourself; the published value is never converted automatically. The previous version stays exactly as published, and every other component and status starting time is carried over unchanged.</p>
+  <table class="catalogue-table">
+    <thead><tr><th>TSP</th><th>Published CountryName</th><th>Problem</th><th>Corrected code</th></tr></thead>
+    <tbody>${input.problems
+      .map(
+        (problem) => `<tr>
+      <td>${escape(problem.tspName)}</td>
+      <td><code>${escape(problem.countryName)}</code></td>
+      <td>${escape(problem.problem)}</td>
+      <td>
+        <input type="hidden" name="expected[${problem.providerIndex}]" value="${escape(problem.countryName)}">
+        <select name="code[${problem.providerIndex}]" aria-label="Corrected country code for ${escape(problem.tspName)}" required>
+          <option value="">Code</option>${options}
+        </select>
+      </td>
+    </tr>`,
+      )
+      .join("")}</tbody>
+  </table>
+  <div class="form-group">
+    <label for="reason">Reason *</label>
+    <textarea id="reason" name="reason" required></textarea>
+    <p class="field-help">Recorded with each correction in the new version's manifest.</p>
+  </div>
+  <div class="form-actions"><button type="submit" class="btn btn-destructive btn-md">Publish corrected version</button></div>
+</form>`;
+  return `${pageHero({ title: "Correct TSP country codes" })}${pageSection(
+    `
+${notice}
+${warning}
+${failure}
+<p><strong>Trusted List:</strong> ${listChip(input.listKey)}</p>
+${body}
+`,
+    {
+      intro: {
+        title: "Carried-over TSP countries",
+        aside: countChip(input.problems.length),
+      },
+    },
   )}`;
 }
 
@@ -386,7 +495,23 @@ export function trustedListVersionHtml(
   ${row("Valid to", escape(manifest.certificateValidTo))}
   ${row("Certificate SHA-256", `<code>${escape(manifest.signingCertificateSha256)}</code>`)}
   ${row("Certificate profile", manifest.signingCertificateFindings.length === 0 ? "meets the TS 119 612 Scheme Operator profile" : `<strong>does not meet the profile:</strong> ${escape(manifest.signingCertificateFindings.join(" "))}`)}
-</tbody></table>`,
+</tbody></table>${
+      manifest.corrections && manifest.corrections.length > 0
+        ? `
+<h3 class="subsection-heading">Administrator Corrections</h3>
+<p class="field-help">Values carried over from an earlier version and corrected in this one. The earlier version is unchanged.</p>
+<table class="kv-table"><tbody>
+  ${manifest.corrections
+    .map((correction) =>
+      row(
+        correction.tspName,
+        `<code>${escape(correction.previousValue)}</code> (version ${correction.correctsSequence}) → <code>${escape(correction.correctedValue)}</code><br><span class="field-help">${escape(correction.reason)}</span>`,
+      ),
+    )
+    .join("")}
+</tbody></table>`
+        : ""
+    }`,
     downloads,
     downloadsNote: `<p>The XML is served as <code>application/vnd.etsi.tsl+xml</code>; its
 XAdES-B-B signature is inside the document. The <code>.sha2</code> file is the

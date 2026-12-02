@@ -86,10 +86,13 @@ import {
   type TrustedListOption,
 } from "./views/tsl612-onboarding.js";
 import {
+  providerCountryCorrectionHtml,
   tslApplicationsHtml,
   tslApplicationDetailHtml,
   trustedListVersionHtml,
+  type TslListNeedingCorrection,
 } from "./views/tsl612-admin.js";
+import { COUNTRY_CODES } from "../core/model/country-code.js";
 import { createTrustedListFormHtml } from "./views/tsl612-list-creation.js";
 import { listChip } from "./views/colors.js";
 import { parseInspectorEvaluation as parseTslInspector } from "./views/inspector-panel.js";
@@ -2753,7 +2756,10 @@ ${pageSection(
         200,
         guiPage(
           "XML Trusted List applications",
-          tslApplicationsHtml(tslApplicationService.list()),
+          tslApplicationsHtml(
+            tslApplicationService.list(),
+            listsNeedingCountryCorrection(),
+          ),
         ),
       );
       logRequest("GET", path, 200, requestId);
@@ -2763,6 +2769,12 @@ ${pageSection(
     if (path.startsWith("/admin/xml-applications/") && tslApplicationService) {
       const id = path.slice("/admin/xml-applications/".length);
       sendXmlApplication(res, id, requestId, path);
+      return;
+    }
+
+    const countryCorrectionKey = countryCorrectionListKey(path);
+    if (countryCorrectionKey !== null && tslApplicationService) {
+      sendCountryCorrection(res, countryCorrectionKey, requestId, "GET", path);
       return;
     }
 
@@ -3457,6 +3469,127 @@ ${pageSection(fixturePanelHtml(JSON.stringify(result.fixture)), {
     logRequest("GET", path, 200, requestId);
   }
 
+  /** The list key of `/admin/xml-lists/<key>/country-correction`, or null. */
+  function countryCorrectionListKey(path: string): string | null {
+    const match = /^\/admin\/xml-lists\/([^/]+)\/country-correction$/.exec(
+      path,
+    );
+    if (!match) return null;
+    try {
+      return decodeURIComponent(match[1]!);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Configured XML lists whose current version carries a refused CountryName. */
+  function listsNeedingCountryCorrection(): TslListNeedingCorrection[] {
+    if (!tslApplicationService || !signingConfig) return [];
+    return (signingConfig.trustedLists ?? []).flatMap((entry) => {
+      const problems = tslApplicationService!.providerCountryProblems(
+        entry.listKey,
+      );
+      return problems.ok && problems.value && problems.value.length > 0
+        ? [{ listKey: entry.listKey, problems: problems.value.length }]
+        : [];
+    });
+  }
+
+  function sendCountryCorrection(
+    res: ServerResponse,
+    listKey: string,
+    requestId: string,
+    method: "GET" | "POST",
+    path: string,
+    extra: {
+      message?: string;
+      warning?: string;
+      error?: string;
+      findings?: readonly string[];
+      inspector?: InspectorSummary;
+    } = {},
+  ): void {
+    const configured =
+      signingConfig !== null &&
+      findTrustedListConfig(signingConfig, listKey) !== undefined;
+    if (!tslApplicationService || !configured) {
+      send404(res);
+      logRequest(method, path, 404, requestId);
+      return;
+    }
+    const problems = tslApplicationService.providerCountryProblems(listKey);
+    sendHtml(
+      res,
+      200,
+      guiPage(
+        "Correct TSP country codes",
+        providerCountryCorrectionHtml({
+          listKey,
+          problems: problems.value ?? [],
+          countryCodes: COUNTRY_CODES,
+          ...(problems.ok ? {} : { error: problems.error ?? "" }),
+          ...extra,
+        }),
+      ),
+    );
+    logRequest(method, path, 200, requestId);
+  }
+
+  async function handleCountryCorrection(
+    res: ServerResponse,
+    listKey: string,
+    body: string,
+    requestId: string,
+    path: string,
+  ): Promise<void> {
+    if (
+      !tslApplicationService ||
+      !signingConfig ||
+      !findTrustedListConfig(signingConfig, listKey)
+    ) {
+      send404(res);
+      logRequest("POST", path, 404, requestId);
+      return;
+    }
+    const fields = parseFormBody(body);
+    const corrections = Object.entries(fields).flatMap(([name, value]) => {
+      const match = /^code\[(\d+)\]$/.exec(name);
+      if (!match || value === "") return [];
+      const providerIndex = Number(match[1]);
+      return [
+        {
+          providerIndex,
+          expectedCountryName: fields[`expected[${providerIndex}]`] ?? "",
+          countryCode: value,
+        },
+      ];
+    });
+    const result = await tslApplicationService.correctProviderCountries(
+      listKey,
+      corrections,
+      fields["reason"] ?? "",
+    );
+    sendCountryCorrection(
+      res,
+      listKey,
+      requestId,
+      "POST",
+      path,
+      result.ok && result.value
+        ? {
+            message: `Published version ${result.value.sequenceNumber} with ${result.value.corrections.length} corrected country code(s).`,
+            ...(result.warning ? { warning: result.warning } : {}),
+          }
+        : {
+            error: result.error ?? "The correction was refused.",
+            ...(result.findings ? { findings: result.findings } : {}),
+            ...(result.inspector
+              ? { inspector: result.inspector.summary }
+              : {}),
+          },
+    );
+  }
+
   async function handleXmlApplicationAction(
     res: ServerResponse,
     path: string,
@@ -3803,6 +3936,18 @@ ${outcome}
         tslApplicationService
       ) {
         await handleXmlApplicationAction(res, path, body, requestId);
+        return;
+      }
+
+      const correctionKey = countryCorrectionListKey(path);
+      if (correctionKey !== null && tslApplicationService) {
+        await handleCountryCorrection(
+          res,
+          correctionKey,
+          body,
+          requestId,
+          path,
+        );
         return;
       }
 

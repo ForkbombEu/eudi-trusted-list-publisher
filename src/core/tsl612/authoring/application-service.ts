@@ -56,6 +56,11 @@ import {
 } from "./application-model.js";
 import type { TslApplicationStore } from "./application-store.js";
 import { readFileSync } from "node:fs";
+import {
+  canonicalizeCountryCode,
+  countryCodeError,
+} from "../../model/country-code.js";
+import type { TrustedListDataCorrection } from "../../publication/tsl-manifest.js";
 
 export interface TslServiceResult<T> {
   readonly ok: boolean;
@@ -159,6 +164,36 @@ export interface PublishPreview {
   readonly resultingProviders: number;
   readonly existingServices: number;
   readonly resultingServices: number;
+}
+
+/** A carried-over TSP CountryName that the country-code rule refuses. */
+export interface ProviderCountryProblem {
+  readonly providerIndex: number;
+  readonly tspName: string;
+  readonly countryName: string;
+  readonly problem: string;
+  /** XPath of the component in the published XML. */
+  readonly field: string;
+}
+
+/** One administrator-selected replacement for a refused CountryName. */
+export interface ProviderCountryCorrection {
+  readonly providerIndex: number;
+  /** The value the administrator saw; refused if the list moved on. */
+  readonly expectedCountryName: string;
+  /** The selected clause 5.1.5(a) code. */
+  readonly countryCode: string;
+}
+
+export interface ProviderCountryCorrectionResult {
+  readonly listKey: string;
+  readonly sequenceNumber: number;
+  readonly trustedListXmlSha256: string;
+  readonly corrections: readonly TrustedListDataCorrection[];
+}
+
+function countryNameField(providerIndex: number): string {
+  return `/TrustServiceStatusList/TrustServiceProviderList/TrustServiceProvider[${providerIndex + 1}]/TSPInformation/TSPAddress/PostalAddresses/PostalAddress/CountryName`;
 }
 
 export class TslApplicationService {
@@ -800,6 +835,215 @@ export class TslApplicationService {
       : { ...record, state: "published", publication };
     this.config.applications.write(updated);
     return succeed(updated);
+  }
+
+  /**
+   * The TSP CountryName values of the current version that the clause 5.1.5(a)
+   * rule refuses. Read only; an empty list means nothing needs correcting.
+   */
+  providerCountryProblems(
+    listKey: string,
+  ): TslServiceResult<readonly ProviderCountryProblem[]> {
+    const current = this.currentInput(listKey);
+    if (!current) return succeed([]);
+    if ("error" in current) return fail(current.error, "CORRUPT");
+    const problems = (current.input.providers ?? []).flatMap(
+      (provider, providerIndex) => {
+        const problem = countryCodeError(
+          "CountryName",
+          provider.tspAddress.countryName,
+        );
+        return problem
+          ? [
+              {
+                providerIndex,
+                tspName: provider.tspName,
+                countryName: provider.tspAddress.countryName,
+                problem,
+                field: countryNameField(providerIndex),
+              },
+            ]
+          : [];
+      },
+    );
+    return succeed(problems);
+  }
+
+  /**
+   * Corrects carried-over TSP CountryName values that the country-code rule
+   * refuses, as an explicit administrator action.
+   *
+   * A new TS 119 612 version carries every published provider over unchanged,
+   * so a value published before the rule existed would otherwise block every
+   * later version. This publishes sequence + 1 through the ordinary pipeline
+   * — local preflight, optional Inspector gate, immutable commit — with only
+   * the selected CountryName values replaced. Every other component, every
+   * StatusStartingTime and every earlier version stay exactly as published.
+   *
+   * Nothing is guessed: each correction names the provider, the value the
+   * administrator saw (refused if the list has moved on) and the selected code.
+   * Only values the rule refuses can be corrected, and the corrections are
+   * recorded with the reason in the new version's manifest.
+   */
+  async correctProviderCountries(
+    listKey: string,
+    corrections: readonly ProviderCountryCorrection[],
+    reason: string,
+  ): Promise<TslServiceResult<ProviderCountryCorrectionResult>> {
+    return this.withListLock(listKey, async () => {
+      const statedReason = reason.trim();
+      if (!statedReason)
+        return fail<ProviderCountryCorrectionResult>(
+          "State the reason for the correction; it is recorded in the new version's manifest.",
+          "REASON_REQUIRED",
+        );
+      if (corrections.length === 0)
+        return fail<ProviderCountryCorrectionResult>(
+          "Select at least one corrected country code.",
+          "NOTHING_TO_CORRECT",
+        );
+      const config = this.config.trustedListConfig(listKey);
+      if (!config)
+        return fail<ProviderCountryCorrectionResult>(
+          `No XML Trusted List is configured with the key '${listKey}'.`,
+          "NO_LIST",
+        );
+      const material = this.signingMaterial(config);
+      if ("error" in material)
+        return fail<ProviderCountryCorrectionResult>(
+          material.error,
+          "NO_SIGNING_MATERIAL",
+        );
+      const current = this.currentInput(listKey);
+      if (!current)
+        return fail<ProviderCountryCorrectionResult>(
+          `'${listKey}' has no published version to correct.`,
+          "NOT_PUBLISHED",
+        );
+      if ("error" in current)
+        return fail<ProviderCountryCorrectionResult>(current.error, "CORRUPT");
+      const family = this.config.store.loadVersion(listKey, current.sequence)
+        .artifacts?.manifest.family;
+      if (!family)
+        return fail<ProviderCountryCorrectionResult>(
+          `The manifest of version ${current.sequence} of '${listKey}' cannot be read.`,
+          "CORRUPT",
+        );
+
+      const providers = current.input.providers ?? [];
+      const findings: string[] = [];
+      const records: TrustedListDataCorrection[] = [];
+      const selected = new Map<number, string>();
+      for (const correction of corrections) {
+        const provider = providers[correction.providerIndex];
+        const field = countryNameField(correction.providerIndex);
+        if (!provider) {
+          findings.push(
+            `${field}: version ${current.sequence} has no such provider.`,
+          );
+          continue;
+        }
+        if (selected.has(correction.providerIndex)) {
+          findings.push(`${field}: corrected more than once.`);
+          continue;
+        }
+        const published = provider.tspAddress.countryName;
+        if (published !== correction.expectedCountryName) {
+          findings.push(
+            `${field}: version ${current.sequence} publishes '${published}', not '${correction.expectedCountryName}'; reload and review the current value.`,
+          );
+          continue;
+        }
+        if (countryCodeError("CountryName", published) === null) {
+          findings.push(
+            `${field}: '${published}' is already a valid country code and is not corrected by this action.`,
+          );
+          continue;
+        }
+        const code = canonicalizeCountryCode(correction.countryCode);
+        const invalid = countryCodeError(`${field} correction`, code);
+        if (invalid) {
+          findings.push(invalid);
+          continue;
+        }
+        selected.set(correction.providerIndex, code);
+        records.push({
+          field,
+          tspName: provider.tspName,
+          previousValue: published,
+          correctedValue: code,
+          correctsSequence: current.sequence,
+          reason: statedReason,
+        });
+      }
+      if (findings.length > 0)
+        return fail<ProviderCountryCorrectionResult>(
+          `The correction was refused: ${findings.join(" ")}`,
+          "INVALID_CORRECTION",
+          findings,
+        );
+
+      const issue = this.now();
+      const built = this.nextInput(config, current, issue, (existing) =>
+        existing.map((provider, index) => {
+          const code = selected.get(index);
+          return code === undefined
+            ? provider
+            : {
+                ...provider,
+                tspAddress: { ...provider.tspAddress, countryName: code },
+              };
+        }),
+      );
+      if ("error" in built)
+        return fail<ProviderCountryCorrectionResult>(built.error, "REFUSED");
+
+      let prepared: PreparedTrustedList;
+      try {
+        prepared = prepareTrustedListPublication({
+          store: this.config.store,
+          listKey,
+          family,
+          input: built.input,
+          privateKeyPem: material.key,
+          certificatePem: material.certificate,
+          publishedAt: issue,
+          signingTime: issue,
+          allowedServiceProfiles: config.allowedServiceProfiles,
+          corrections: records,
+        });
+      } catch (error) {
+        return localPreflightFailure<ProviderCountryCorrectionResult>(error);
+      }
+      const gate = await this.assessForGate(prepared);
+      if (!gate.allowed)
+        return {
+          ...fail<ProviderCountryCorrectionResult>(
+            gate.error ?? "The Inspector gate refused the candidate.",
+            "INSPECTOR_GATE_REJECTED",
+          ),
+          inspector: gate.evaluation,
+        };
+      let published;
+      try {
+        published = commitTrustedListPublication(this.config.store, prepared);
+      } catch (error) {
+        return fail<ProviderCountryCorrectionResult>(
+          error instanceof Error ? error.message : String(error),
+          "STORE_FAILED",
+        );
+      }
+      const warning = await this.evaluate(published, gate.evaluation);
+      return succeed(
+        {
+          listKey,
+          sequenceNumber: published.sequenceNumber,
+          trustedListXmlSha256: published.manifest.trustedListXmlSha256,
+          corrections: records,
+        },
+        warning,
+      );
+    });
   }
 
   /**

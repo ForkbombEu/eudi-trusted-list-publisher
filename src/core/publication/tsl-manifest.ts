@@ -87,6 +87,12 @@ export interface TrustedListManifest {
   readonly freshnessValid: boolean;
   readonly freshnessFindings: readonly string[];
   readonly fixture?: TrustedListFixtureSummary;
+  /**
+   * Administrator corrections of data carried over from the previous version,
+   * recorded inside the integrity-checked manifest of the version that made
+   * them. Absent for every version that corrected nothing.
+   */
+  readonly corrections?: readonly TrustedListDataCorrection[];
   readonly signatureProfile: "XAdES-B-B";
   readonly signatureAlgorithm: string;
   readonly signingTime: string;
@@ -134,6 +140,27 @@ export interface BuildTrustedListManifestInput {
   readonly metadataSource?: "published-bytes" | "authoring-input";
   /** Present only for an intentionally broken fixture. */
   readonly fixture?: TrustedListFixtureSummary;
+  /** Administrator corrections this version makes; absent when none. */
+  readonly corrections?: readonly TrustedListDataCorrection[];
+}
+
+/**
+ * One explicit administrator correction of a value carried over from the
+ * previous published version. The previous version is never rewritten: the
+ * correction exists only in the version that records it.
+ */
+export interface TrustedListDataCorrection {
+  /** The corrected component, as an XPath into the published XML. */
+  readonly field: string;
+  readonly tspName: string;
+  /** The value published in `correctsSequence`. */
+  readonly previousValue: string;
+  /** The value the administrator selected. */
+  readonly correctedValue: string;
+  /** The version that carried the previous value. */
+  readonly correctsSequence: number;
+  /** The administrator's stated reason. */
+  readonly reason: string;
 }
 
 /**
@@ -209,6 +236,9 @@ export function buildTrustedListManifest(
     freshnessValid: fresh.valid,
     freshnessFindings: fresh.findings,
     ...(input.fixture ? { fixture: input.fixture } : {}),
+    ...(input.corrections && input.corrections.length > 0
+      ? { corrections: [...input.corrections] }
+      : {}),
     schemaValid: input.schema.valid,
     schemaFindings: input.schema.findings.map(
       (finding) => `${finding.path}: ${finding.message}`,

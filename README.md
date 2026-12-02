@@ -592,6 +592,12 @@ the previous state into history. For TS 119 612 that history is permanent,
 ordinary republication preserves `StatusStartingTime`, and a superseded status is
 always strictly earlier than the status that replaced it. Every XML version's
 manifest also preserves the list's complete allowed-service-profile selection.
+A TS 119 612 version that carries a TSP country published before the
+country-code rule (for example `Italy`) blocks further publication until an
+administrator uses **Correct country codes**, linked from the XML applications
+page: select the code for each refused value, state a reason, and the action
+publishes sequence + 1 with only those values changed and the corrections
+recorded in its manifest.
 
 Each TS 119 602 version publishes:
 

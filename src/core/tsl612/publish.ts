@@ -39,6 +39,7 @@ import type { TrustedListInput } from "./model.js";
 import {
   buildTrustedListManifest,
   sha256Hex,
+  type TrustedListDataCorrection,
   type TrustedListManifest,
   type TrustedListMetadata,
 } from "../publication/tsl-manifest.js";
@@ -64,6 +65,11 @@ export interface PublishTrustedListOptions {
    * emit a document that failed a check.
    */
   readonly fixture?: FixturePublicationOptions;
+  /**
+   * Administrator corrections of carried-over data, recorded in the manifest.
+   * The input already holds the corrected values; this is the audit record.
+   */
+  readonly corrections?: readonly TrustedListDataCorrection[];
 }
 
 /** What an intentionally broken publication asks the pipeline to do. */
@@ -236,6 +242,7 @@ export function prepareTrustedListPublication(
       ? { allowedServiceProfiles: options.allowedServiceProfiles }
       : {}),
     signingCertificateFindings: signed.certificateProfileFindings,
+    ...(options.corrections ? { corrections: options.corrections } : {}),
     ...(digest.digest === honestDigest ? {} : { sha2Override: digest.digest }),
     ...(fixture
       ? {

@@ -90,12 +90,25 @@ given.
 Already-published versions are never rewritten. The two ordinary Credimi EAA
 and QEAA lists (sequence 2) carry `<CountryName>Italy</CountryName>` in a TSP
 address. Because a new TS 119 612 version carries every published provider
-over unchanged, the repaired preflight now refuses any further publication of
-those two lists until the provider's country is corrected through an
-authorized, explicit administrator action, which does not exist yet. The
-read-only `scripts/audit-tsl612-country-codes.mjs` reports the affected lists,
-their hashes, the offending field and the proposed code, and can write
-test-signed candidates for inspection; it never publishes.
+over unchanged, the repaired preflight refuses any further publication of such
+a list until the provider's country is corrected. The correction is an
+explicit administrator action, **Correct country codes**
+(`/admin/xml-lists/<list key>/country-correction`, linked from the XML
+applications page whenever a configured list needs it;
+`TslApplicationService.correctProviderCountries()`): the administrator selects a
+clause 5.1.5(a) code for each refused value — nothing is preselected or guessed
+— and states a reason. It publishes sequence + 1 through the ordinary pipeline
+(local preflight, optional Inspector gate, immutable commit) with only the
+selected CountryName values replaced; every other component, every
+`StatusStartingTime` and every earlier version stay as published. It refuses a
+value that is already a valid code, a value that changed since the page was
+loaded, an unknown provider and an empty reason, and writes nothing then. The
+new version's manifest records each correction (`corrections`: XPath, TSP
+name, previous and corrected value, corrected sequence, reason) inside the
+integrity-checked set, and the version page shows them. The read-only
+`scripts/audit-tsl612-country-codes.mjs` reports the affected lists, their
+hashes, the offending field and the proposed code, and can write test-signed
+candidates for inspection; it never publishes.
 
 ## ETSI XML Schemas (TS 119 612)
 

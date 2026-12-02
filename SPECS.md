@@ -938,7 +938,16 @@ POST     /admin/trusted-lists/create
 GET      /admin/xml-applications
 GET      /admin/xml-applications/{id}
 POST     /admin/xml-applications/{id}/{approve|reject|publish|supersede|delete}
+GET      /admin/xml-lists/{listKey}/country-correction
+POST     /admin/xml-lists/{listKey}/country-correction
 ```
+
+The country-correction routes call
+`TslApplicationService.providerCountryProblems()` and
+`correctProviderCountries()`. The POST form carries `code[<provider index>]`,
+`expected[<provider index>]` (the value the administrator saw) and `reason`; a
+success publishes sequence + 1 and records the corrections in the optional
+`TrustedListManifest.corrections` array, inside the integrity-checked manifest.
 
 The XML creation form starts with a `List` panel containing the accepted EAA
 and/or QEAA service profiles, Trusted List Name and Scheme Territory. Creation
