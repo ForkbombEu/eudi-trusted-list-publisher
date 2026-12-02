@@ -491,6 +491,7 @@ describe("version page Inspector panel", () => {
             inconclusive: 0,
             unavailable: 0,
             unknown: 0,
+            other: 0,
             total: 69,
           },
           locallyDecidableFailures: [],

@@ -898,9 +898,14 @@ every check, never from the score or from the number of passes:
 Displayed counts name every check status explicitly: `pass`, `fail`, `warn`,
 `notApplicable`, `notChecked`, `unsupported`, `inconclusive`, `unavailable`,
 `unknown` and `total`. A status this publisher does not know is counted as
-`unknown` and displayed, not folded into a silent remainder. Reports written
-before the explicit buckets existed carry `other`; a reader treats it as
-`unknown` because it cannot be split without the stored report.
+`unknown` and displayed, not folded into a silent remainder. New summaries also
+keep writing the legacy `other` remainder, equal to `unsupported` +
+`inconclusive` + `unavailable` + `unknown`, so clients that summed the pre-split
+buckets still account for every check; `other` is deprecated and must not be
+added to those buckets. A report written before the explicit buckets existed
+carries only `other`, which a reader treats as `unknown` because it cannot be
+split without the stored report. When a summary carries both, the explicit
+buckets are authoritative and `other` is ignored for display.
 
 **Stored evaluations are immutable evidence.** The page derives the assessment at
 read time from the stored summary and report, so historical reports without the
@@ -908,7 +913,10 @@ new field are rendered by their evidence rather than rewritten. For example, the
 stored PubEAA v1 report (`status: pass`, `conformanceLevel: inconclusive`) and the
 WRPAC/WRPRC reports (`status: pass`, `conformanceLevel: not_checked`) both render
 as **No local failures** with the incomplete reasons shown. TS 119 612 reports
-are derived the same way, from their `ts119612` section.
+are derived the same way, from their `ts119612` section. The JSON Inspector
+endpoint serves the stored bytes unchanged, so an older evaluation returned by
+the API may have no `summary.assessment`; API clients derive it from `status`,
+`conformanceLevel`, `counts` and `report` by the rule above.
 
 Three answers are all represented as `summary.status: "unavailable"`, with the
 reason in `summary.error`:

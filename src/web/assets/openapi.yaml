@@ -345,11 +345,14 @@ paths:
         "No local failures". An evaluation whose status is unavailable means
         the Inspector reached no verdict — because it could not be contacted,
         or because it did not apply the submitted standard to the artifact —
-        and must never be read as a pass. Stored evaluations are immutable:
-        the summary's assessment is derived at read time from the stored
-        evidence, so historical reports without the field are still rendered
-        accurately. Add view=1 to render it in the browser instead of
-        downloading it.
+        and must never be read as a pass. Stored evaluations are immutable,
+        and this endpoint serves the stored bytes unchanged: an evaluation
+        stored before `summary.assessment` existed is returned without it.
+        The HTML version pages derive the assessment at read time from the
+        stored summary and report; API clients reading an older evaluation
+        without `assessment` must derive it from `status`, `conformanceLevel`,
+        `counts` and `report` by the rule documented on `InspectorAssessment`.
+        Add view=1 to render it in the browser instead of downloading it.
       operationId: getInspectorEvaluation
       parameters:
         - name: listKey
@@ -955,8 +958,12 @@ components:
           description: >-
             Every check the Inspector reported, by status. Unknown future
             statuses are counted in `unknown` rather than hidden in a combined
-            remainder. Reports written before these buckets existed carry
-            `other`; readers treat it as unknown because it cannot be split.
+            remainder. `other` is the deprecated legacy remainder: it equals
+            `unsupported` + `inconclusive` + `unavailable` + `unknown`, so
+            clients that summed the pre-split buckets still account for every
+            check, but it must not be added to those explicit buckets. Reports
+            written before the explicit buckets existed carry only `other`;
+            readers treat it as `unknown` because it cannot be split.
           properties:
             pass:
               type: integer
@@ -976,6 +983,15 @@ components:
               type: integer
             unknown:
               type: integer
+            other:
+              type: integer
+              deprecated: true
+              description: >-
+                Legacy remainder retained for compatibility. Equals the sum of
+                `unsupported`, `inconclusive`, `unavailable` and `unknown`;
+                read those explicit buckets instead. A summary that carries
+                only `other` is a pre-split report and its value is read as
+                `unknown`.
             total:
               type: integer
         locallyDecidableFailures:
@@ -1008,6 +1024,7 @@ components:
           inconclusive: 0
           unavailable: 0
           unknown: 0
+          other: 0
           total: 141
     InspectorAssessment:
       type: object

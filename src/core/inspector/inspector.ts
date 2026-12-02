@@ -48,7 +48,14 @@ export interface InspectorCheckCounts {
   unavailable: number;
   /** Checks whose status this publisher does not recognise, kept visible. */
   unknown: number;
-  /** Every check represented by the buckets above. */
+  /**
+   * The legacy remainder, retained so existing clients that sum the pre-split
+   * buckets keep accounting for every check. It equals `unsupported` +
+   * `inconclusive` + `unavailable` + `unknown` and is never added to `total`
+   * separately. Deprecated: read the explicit buckets instead.
+   */
+  other: number;
+  /** Every check represented by the explicit buckets above. */
   total: number;
 }
 
@@ -247,6 +254,7 @@ export function countInspectorChecks(
     inconclusive: 0,
     unavailable: 0,
     unknown: 0,
+    other: 0,
     total: 0,
   };
   for (const check of checks) {
@@ -281,6 +289,15 @@ export function countInspectorChecks(
         break;
     }
   }
+  /*
+    Keep the pre-split remainder populated for clients that still sum it. It is
+    the same evidence, named twice; `total` never counts it again.
+  */
+  counts.other =
+    counts.unsupported +
+    counts.inconclusive +
+    counts.unavailable +
+    counts.unknown;
   return counts;
 }
 
@@ -322,26 +339,43 @@ function nonNegativeInteger(value: unknown): number {
     : 0;
 }
 
+const NONFINAL_COUNT_KEYS = [
+  "unsupported",
+  "inconclusive",
+  "unavailable",
+  "unknown",
+] as const;
+
 /**
  * Reads the counts of a stored summary. Evaluations written before the explicit
- * buckets existed carry `other`; it becomes `unknown`, because the evidence to
- * split it is not in the summary itself.
+ * buckets existed carry only `other`; it becomes the `unknown` bucket, because
+ * the evidence to split it is not in the summary itself. New summaries carry
+ * both, and then the explicit buckets win so the same checks are not counted
+ * twice.
  */
 function storedCounts(
   raw: InspectorSummary["counts"] | undefined,
 ): InspectorCheckCounts | null {
   if (!isRecord(raw)) return null;
   const legacyOther = nonNegativeInteger(raw["other"]);
+  const hasExplicitBuckets = NONFINAL_COUNT_KEYS.some((key) => key in raw);
+  const unsupported = nonNegativeInteger(raw["unsupported"]);
+  const inconclusive = nonNegativeInteger(raw["inconclusive"]);
+  const unavailable = nonNegativeInteger(raw["unavailable"]);
+  const explicitUnknown = nonNegativeInteger(raw["unknown"]);
   const counts: InspectorCheckCounts = {
     pass: nonNegativeInteger(raw["pass"]),
     fail: nonNegativeInteger(raw["fail"]),
     warn: nonNegativeInteger(raw["warn"]),
     notApplicable: nonNegativeInteger(raw["notApplicable"]),
     notChecked: nonNegativeInteger(raw["notChecked"]),
-    unsupported: nonNegativeInteger(raw["unsupported"]),
-    inconclusive: nonNegativeInteger(raw["inconclusive"]),
-    unavailable: nonNegativeInteger(raw["unavailable"]),
-    unknown: nonNegativeInteger(raw["unknown"]) + legacyOther,
+    unsupported,
+    inconclusive,
+    unavailable,
+    unknown: hasExplicitBuckets ? explicitUnknown : legacyOther,
+    other: hasExplicitBuckets
+      ? unsupported + inconclusive + unavailable + explicitUnknown
+      : legacyOther,
     total: 0,
   };
   counts.total =

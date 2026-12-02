@@ -504,11 +504,15 @@ never from the score. **Pass** is shown only for `conformant`; no local failure
 with an incomplete assessment reads **No local failures**. A missing section, a
 standard reported `not_applicable`, an unknown applicability and an empty check
 list are all `unavailable`: no verdict was reached, and a standard that was not
-applied cannot have been passed. Counts name every check status explicitly;
-reports written before the explicit buckets existed keep their `other` count,
+applied cannot have been passed. Counts name every check status explicitly; new
+summaries also keep the deprecated `other` remainder equal to the unresolved
+buckets so clients that summed the pre-split counts still account for every
+check. Reports written before the explicit buckets existed carry only `other`,
 read as `unknown`. Stored evaluations are never rewritten: pages re-derive the
 assessment from the stored summary and report, so historical reports without the
-new field, including TS 119 612 reports, remain honest.
+new field, including TS 119 612 reports, remain honest. The Inspector JSON
+endpoint serves those stored bytes unchanged, so an older API response may lack
+`assessment`; derive it from `status`, `conformanceLevel`, `counts` and `report`.
 
 ### Other information for developers
 

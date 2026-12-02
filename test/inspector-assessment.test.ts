@@ -232,6 +232,7 @@ describe("Inspector assessment derivation", () => {
       inconclusive: 1,
       unavailable: 1,
       unknown: 1,
+      other: 4,
       total: 9,
     });
     expect(inspectorCountsLabel(counts)).toContain("1 unrecognised");
@@ -407,6 +408,7 @@ describe("Inspector assessment derivation", () => {
         inconclusive: 0,
         unavailable: 0,
         unknown: 0,
+        other: 0,
         total: 0,
       },
     };
@@ -422,7 +424,7 @@ describe("Inspector assessment derivation", () => {
     } as unknown as InspectorSummary["counts"];
     const legacySummary = { ...summary, counts: legacyCounts };
     const derived = deriveInspectorAssessment(legacySummary);
-    expect(derived.counts).toMatchObject({ unknown: 1, total: 3 });
+    expect(derived.counts).toMatchObject({ unknown: 1, other: 1, total: 3 });
     expect(derived.assessment.overall).toBe("incomplete");
     const html = inspectorPanelHtml(
       { schemaVersion: 1, summary: legacySummary },
@@ -460,6 +462,68 @@ describe("Inspector client assessment", () => {
       notChecked: 2,
       total: 4,
     });
+  });
+
+  it("writes `other` for compatibility without double counting it", async () => {
+    const evaluation = await clientFor(
+      resultOf(
+        reportFor(
+          "ts119602",
+          [
+            check("a", "pass"),
+            check("b", "unsupported"),
+            check("c", "inconclusive"),
+            check("d", "unavailable"),
+            check("e", "a_future_status"),
+          ],
+          "inconclusive",
+        ),
+      ),
+    ).assess({ compactJades: "a.b.c", source: "test" });
+    const counts = evaluation.summary.counts!;
+    expect(counts).toMatchObject({
+      pass: 1,
+      unsupported: 1,
+      inconclusive: 1,
+      unavailable: 1,
+      unknown: 1,
+      other: 4,
+      total: 5,
+    });
+    /* A consumer still summing the pre-split buckets still reaches `total`. */
+    expect(
+      counts.pass +
+        counts.fail +
+        counts.warn +
+        counts.notApplicable +
+        counts.notChecked +
+        counts.other,
+    ).toBe(counts.total);
+
+    /*
+      The stored summary carries both shapes. Re-deriving from it must take the
+      explicit buckets as authoritative, even if `other` is inconsistent, so
+      the same checks are never counted a second time.
+    */
+    const derived = deriveInspectorAssessment({
+      ...evaluation.summary,
+      counts: { ...counts, other: 99 },
+    });
+    expect(derived.counts).toMatchObject({
+      unsupported: 1,
+      inconclusive: 1,
+      unavailable: 1,
+      unknown: 1,
+      other: 4,
+      total: 5,
+    });
+    const html = inspectorPanelHtml(
+      { schemaVersion: 1, summary: evaluation.summary },
+      "eu_test",
+      1,
+    );
+    expect(html).toContain("5 checks");
+    expect(html).not.toContain("9 checks");
   });
 
   it("keeps zero checks, a missing section and not_applicable unavailable", async () => {
