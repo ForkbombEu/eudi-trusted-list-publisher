@@ -103,6 +103,7 @@ export {
 export type { SchemeDescriptor } from "./application-model.js";
 export type {
   ApplicationState,
+  ApplicationWarning,
   WalletProviderServiceInput,
   WalletProviderApplicantData,
   WalletProviderApplication,

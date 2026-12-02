@@ -132,6 +132,7 @@ export {
   ApplicationService,
   type ListFamily,
   type ApplicationState,
+  type ApplicationWarning,
   type WalletProviderServiceInput,
   type WalletProviderApplicantData,
   type WalletProviderApplication,

@@ -144,7 +144,9 @@ components directly (`digitalSignature`/`nonRepudiation`) or be an issuing CA
 (`keyCertSign` with `BasicConstraints CA:TRUE`). KeyUsage that fits neither role
 is rejected with a field error; a PID issuing-CA certificate and a missing
 KeyUsage are reported as inconclusive warnings, not failures, because the Trust
-Inspector reports them the same way. The KeyUsage mapping is the Publisher's
+Inspector reports them the same way. The warning is stored on the submitted
+application and shown on the post-submit page and the administrator review
+page. The KeyUsage mapping is the Publisher's
 local policy for the ETSI tables, which state the role but not the bit
 assignment. The certificate field is the service certificate, never the list's
 signing certificate.
@@ -157,8 +159,10 @@ node dist/src/cli/main.js audit-certificate-roles \
 ```
 
 It lists affected PID/Wallet service paths with certificate SHA-256
-fingerprints, CA flag and KeyUsage, and prints a dry-run remediation plan with
-the next sequence number and a fresh signature. It never edits records,
+fingerprints, CA flag and KeyUsage, and prints a dry-run remediation plan that
+depends on the stored state: submitted, approved and published records get the
+replacement, approval and new-sequence plan, while rejected, withdrawn and
+removed records report that no action is possible. It never edits records,
 publications, sequence numbers or signatures, and never publishes.
 
 For a TS 119 612 XML list, choose **Create XML Trusted List** in administration.

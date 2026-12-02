@@ -424,8 +424,9 @@ KeyUsage is absent, because the Trust Inspector reports those as inconclusive
 rather than as violations. Blocking them locally would manufacture a stricter
 rule than the source decision and would force agreement with the Inspector
 instead of preserving the distinction between a failure and insufficient
-evidence. Inconclusive evidence is surfaced as a submission warning and in the
-read-only audit below.
+evidence. Inconclusive evidence is surfaced as a submission warning, stored on
+the application record and shown to the submitter and the administrator, and in
+the read-only audit below.
 
 **What this does not decide.** No outcome above asserts list-signing validity,
 PKIX trust, certification-path validity, revocation status, signer

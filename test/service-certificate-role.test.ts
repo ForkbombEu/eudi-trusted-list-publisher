@@ -5,6 +5,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { randomUUID, X509Certificate } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -574,6 +575,92 @@ describe("read-only certificate role audit", () => {
       );
       expect(after).toEqual(before);
       expect(readdirSync(publicationDir)).toEqual([targetListKey]);
+    } finally {
+      rmSync(authoringDir, { recursive: true, force: true });
+      rmSync(publicationDir, { recursive: true, force: true });
+    }
+  });
+
+  it("does not propose approve-and-publish for a closed record state", () => {
+    const authoringDir = mkdtempSync(join(tmpdir(), "tlp-role-states-"));
+    const publicationDir = mkdtempSync(join(tmpdir(), "tlp-role-states-pubs-"));
+    try {
+      const targetListKey = "eu_test";
+      const store = new AuthoringStore({ authoringDir });
+      mkdirSync(join(publicationDir, targetListKey, "versions", "3"), {
+        recursive: true,
+      });
+      const pending = affectedRecord(
+        "pid-providers",
+        ISSUING_CA,
+        targetListKey,
+      );
+      const rejected = {
+        ...affectedRecord("wallet-providers", WRONG_USAGE, targetListKey),
+        state: "rejected" as const,
+        rejectedAt: "2026-01-02T00:00:00Z",
+        adminNote: "Certificate role does not fit.",
+      };
+      store.save(pending);
+      store.save(rejected);
+      /*
+        The authoring model forbids withdrawing or removing a PID/Wallet
+        application, but the audit reads raw records and must still not invent
+        an approval transition for those states.
+      */
+      for (const state of ["withdrawn", "removed"] as const) {
+        const record = {
+          ...affectedRecord("wallet-providers", WRONG_USAGE, targetListKey),
+          state,
+        };
+        writeFileSync(
+          join(authoringDir, `${record.id}.json`),
+          JSON.stringify(record),
+        );
+      }
+
+      const report = auditCertificateRoles({ authoringDir, publicationDir });
+      const pendingPlan = report.remediation.find(
+        (plan) => plan.applicationId === pending.id,
+      );
+      expect(pendingPlan).toMatchObject({
+        state: "submitted",
+        currentSequence: 3,
+        proposedSequence: 4,
+      });
+      expect(pendingPlan?.steps.join(" ")).toContain(
+        "Approve the corrected application",
+      );
+      expect(pendingPlan?.steps.join(" ")).toContain("fresh Compact JAdES");
+
+      const rejectedPlan = report.remediation.find(
+        (plan) => plan.applicationId === rejected.id,
+      );
+      expect(rejectedPlan).toMatchObject({
+        state: "rejected",
+        proposedSequence: null,
+      });
+      expect(rejectedPlan?.steps.join(" ")).toContain(
+        "No action: the record is rejected",
+      );
+      expect(rejectedPlan?.steps.join(" ")).not.toContain(
+        "Approve the corrected application",
+      );
+      for (const state of ["withdrawn", "removed"] as const) {
+        const plan = report.remediation.find(
+          (candidate) => candidate.state === state,
+        );
+        expect(plan).toBeDefined();
+        expect(plan?.steps.join(" ")).toContain(
+          `No action: the record is ${state}`,
+        );
+        expect(plan?.steps.join(" ")).not.toContain(
+          "Approve the corrected application",
+        );
+      }
+      expect(renderCertificateRoleAudit(report)).toContain(
+        "no new publication planned",
+      );
     } finally {
       rmSync(authoringDir, { recursive: true, force: true });
       rmSync(publicationDir, { recursive: true, force: true });

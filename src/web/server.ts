@@ -3630,6 +3630,18 @@ ${pageSection(fixturePanelHtml(JSON.stringify(result.fixture)), {
                ${escapeHtml(autoError ?? "unknown error")}. An administrator will
                review the application.</div>`
             : `<p>An administrator will review your application. Keep this ID for reference.</p>`;
+      const warnings =
+        app.warnings && app.warnings.length > 0
+          ? `<div class="warn-msg"><strong>Submission warning</strong>
+<ul>${app.warnings
+              .map(
+                (warning) =>
+                  `<li>${escapeHtml(warning.message)} <span class="field-help">(${escapeHtml(warning.field)})</span></li>`,
+              )
+              .join("")}</ul>
+<p>The application was accepted. The warning records evidence that was
+inconclusive, not a validation failure.</p></div>`
+          : "";
       import("../web/views/colors.js")
         .then(({ listChip, familyChip }) => {
           sendHtml(
@@ -3648,6 +3660,7 @@ ${pageSection(`
 <tr><th>Trusted List Family</th><td>${familyChip(app.family)}</td></tr>
 <tr><th>Target Trusted List</th><td>${listChip(app.targetListKey)}</td></tr>
 </table>
+${warnings}
 ${outcome}
 </div>
 <p><a href="/" class="btn btn-outline">Return to Catalogue</a></p>`)}`,
@@ -3968,6 +3981,7 @@ ${outcome}
       targetListKey,
       result.applicantData,
       family,
+      result.warnings,
     );
 
     const auto = await appService.autoApproveIfEnabled(app);

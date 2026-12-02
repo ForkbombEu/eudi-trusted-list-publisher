@@ -240,6 +240,16 @@ export function adminApplicationDetailHtml(
       ...(p.findings ? { findings: p.findings } : {}),
       ...(p.inspector ? { inspector: p.inspector } : {}),
     });
+  if (app.warnings && app.warnings.length > 0)
+    messages += `<div class="warn-msg"><strong>Submission warning</strong>
+<ul>${app.warnings
+      .map(
+        (warning) =>
+          `<li>${escape(warning.message)} <span class="field-help">(${escape(warning.field)})</span></li>`,
+      )
+      .join("")}</ul>
+<p>The application was accepted; this records inconclusive evidence, not a
+validation failure.</p></div>`;
   if (p.warning) messages += `<div class="warn-msg">${escape(p.warning)}</div>`;
   if (p.success)
     messages += `<div class="success-msg">${escape(p.success)}</div>`;

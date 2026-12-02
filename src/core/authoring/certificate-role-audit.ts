@@ -46,6 +46,8 @@ export interface CertificateRoleAuditFinding {
 export interface CertificateRoleRemediationPlan {
   readonly applicationId: string;
   readonly family: ServiceCertificateFamily;
+  /** The stored application state the plan depends on. */
+  readonly state: string;
   readonly targetListKey: string;
   readonly currentSequence: number | null;
   readonly proposedSequence: number | null;
@@ -122,6 +124,7 @@ export function auditCertificateRoles(input: {
     {
       readonly record: RecordValue;
       readonly family: ServiceCertificateFamily;
+      readonly state: string;
       readonly targetListKey: string;
       readonly servicePaths: Set<string>;
     }
@@ -261,6 +264,7 @@ export function auditCertificateRoles(input: {
         affected.set(applicationId, {
           record,
           family,
+          state,
           targetListKey,
           servicePaths: new Set([servicePath]),
         });
@@ -283,9 +287,32 @@ export function auditCertificateRoles(input: {
         plan.targetListKey,
       );
       const paths = [...plan.servicePaths].sort().join(", ");
+      /*
+        A rejected, withdrawn or removed record has left the administrative
+        flow. Reporting a certificate replacement as if it could still be
+        approved and published would invent a transition the model forbids.
+      */
+      if (
+        plan.state === "rejected" ||
+        plan.state === "withdrawn" ||
+        plan.state === "removed"
+      )
+        return {
+          applicationId,
+          family: plan.family,
+          state: plan.state,
+          targetListKey: plan.targetListKey,
+          currentSequence,
+          proposedSequence: null,
+          steps: [
+            `No action: the record is ${plan.state}; it cannot be approved or published.`,
+            `Its ${paths} certificate remains historical evidence. Create a new application if the provider must be onboarded again.`,
+          ],
+        };
       return {
         applicationId,
         family: plan.family,
+        state: plan.state,
         targetListKey: plan.targetListKey,
         currentSequence,
         proposedSequence: currentSequence === null ? null : currentSequence + 1,
@@ -346,7 +373,7 @@ export function renderCertificateRoleAudit(
   }
   for (const plan of report.remediation) {
     lines.push(
-      `Remediation for ${plan.applicationId} (${plan.targetListKey}): current sequence ${plan.currentSequence ?? "none"}, proposed sequence ${plan.proposedSequence ?? "assigned on first publication"}.`,
+      `Remediation for ${plan.applicationId} (${plan.targetListKey}, state ${plan.state}): current sequence ${plan.currentSequence ?? "none"}, ${plan.proposedSequence === null ? "no new publication planned" : `proposed sequence ${plan.proposedSequence}`}.`,
     );
     for (const step of plan.steps) lines.push(`  - ${step}`);
   }

@@ -487,6 +487,7 @@ export function createApplicationRecord<
   targetListKey: string,
   applicantData: ApplicantDataByFamily[F],
   family?: F,
+  warnings?: readonly SubmissionFieldError[],
 ): ApplicationByFamily[F] {
   const resolved = (family ?? "wallet-providers") as EnabledProfileFamily;
   getEnabledProfile(resolved);
@@ -502,6 +503,9 @@ export function createApplicationRecord<
     targetListKey,
     state: "submitted",
     submittedAt: new Date().toISOString(),
+    ...(warnings && warnings.length > 0
+      ? { warnings: warnings.map((warning) => ({ ...warning })) }
+      : {}),
     applicantData,
   } as ApplicationByFamily[F];
 }

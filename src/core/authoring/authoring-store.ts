@@ -14,6 +14,7 @@ import { resolve } from "node:path";
 import {
   APPLICATION_SCHEMA_VERSION,
   type ApplicationState,
+  type ApplicationWarning,
   type CommonApplicantData,
   type PublicationRecord,
   type TrustedEntityApplication,
@@ -207,6 +208,17 @@ function parsePublication(
   };
 }
 
+function parseWarnings(value: unknown): ApplicationWarning[] | null {
+  if (!Array.isArray(value)) return null;
+  const warnings: ApplicationWarning[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || !isString(item.field) || !isString(item.message))
+      return null;
+    warnings.push({ field: item.field, message: item.message });
+  }
+  return warnings;
+}
+
 function parseApplication(
   value: unknown,
   expectedId: string,
@@ -235,6 +247,9 @@ function parseApplication(
   if (value.withdrawnAt !== undefined && !isIso(value.withdrawnAt)) return null;
   if (value.removedAt !== undefined && !isIso(value.removedAt)) return null;
   if (value.adminNote !== undefined && !isString(value.adminNote)) return null;
+  const warnings =
+    value.warnings === undefined ? undefined : parseWarnings(value.warnings);
+  if (value.warnings !== undefined && warnings === null) return null;
   const publication =
     value.publication === undefined
       ? undefined
@@ -324,6 +339,7 @@ function parseApplication(
     targetListKey: value.targetListKey,
     state: value.state,
     submittedAt: value.submittedAt,
+    ...(warnings !== undefined ? { warnings } : {}),
     ...(typeof value.adminNote === "string"
       ? { adminNote: value.adminNote }
       : {}),

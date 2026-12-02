@@ -135,6 +135,15 @@ export interface PublicationRecord {
   compactJadesSha256: string;
   publicationTimestamp: string;
 }
+/**
+ * A non-blocking finding recorded when the application was submitted, such as
+ * insufficient Annex D/E service-certificate-role evidence. Field names match
+ * the onboarding form path that produced the warning.
+ */
+export interface ApplicationWarning {
+  field: string;
+  message: string;
+}
 interface ApplicationBase<
   F extends EnabledProfileFamily,
   D extends CommonApplicantData,
@@ -146,6 +155,11 @@ interface ApplicationBase<
   state: ApplicationState;
   submittedAt: string;
   applicantData: D;
+  /**
+   * Non-blocking warnings from submission. Optional because records written
+   * before this field existed must keep loading unchanged.
+   */
+  warnings?: ApplicationWarning[];
   adminNote?: string;
   approvedAt?: string;
   rejectedAt?: string;

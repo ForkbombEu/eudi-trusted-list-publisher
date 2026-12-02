@@ -739,7 +739,10 @@ family: the family decides which fields are allowed, and anything else in the
 posted body is reported as an unknown field. The authoring store validates a
 stored record against the family it claims, so a record with an identifier the
 profile does not use, or without a Responsible Member State the profile
-requires, is rejected rather than half-read.
+requires, is rejected rather than half-read. Non-blocking submission warnings,
+such as insufficient Annex D/E service-certificate-role evidence, are stored in
+the optional `warnings` field; records written before that field existed load
+unchanged.
 
 For WRPAC and WRPRC submissions, `parseAndValidateSubmission()` also validates
 that every service certificate is a currently valid RFC 5280 CA certificate:

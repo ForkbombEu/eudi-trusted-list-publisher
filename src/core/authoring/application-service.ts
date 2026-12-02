@@ -45,6 +45,7 @@ import {
 import type {
   ApplicantDataByFamily,
   ApplicationByFamily,
+  ApplicationWarning,
   PublicationRecord,
   TrustedEntityApplication,
   WalletProviderApplication,
@@ -226,12 +227,14 @@ export class ApplicationService {
     targetListKey: string,
     applicantData: ApplicantDataByFamily[F],
     family?: F,
+    warnings?: readonly ApplicationWarning[],
   ): ApplicationByFamily[F] {
     const app = createApplicationRecord(
       this.authoringStore.createId(),
       targetListKey,
       applicantData,
       family,
+      warnings,
     );
     this.authoringStore.save(app);
     return app;

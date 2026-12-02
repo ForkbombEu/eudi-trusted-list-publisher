@@ -51,6 +51,16 @@ const TEST_CERT = readFileSync(
 );
 
 /**
+ * A PID service certificate with keyCertSign + CA:TRUE but no direct signing
+ * usage. Annex D treats it as insufficient evidence, so onboarding accepts it
+ * with a warning instead of failing.
+ */
+const PID_ISSUING_CA = readFileSync(
+  resolve(import.meta.dirname, "fixtures", "test-service-issuing-ca.pem"),
+  "utf-8",
+);
+
+/**
  * The subject organisation of test-cert.pem. A submission is only accepted when
  * its Entity Name is exactly this value, because the service digital identity
  * has to identify the trusted entity.
@@ -885,6 +895,142 @@ describe("Form submission", () => {
       expect(r2.status).toBe(200);
       expect(r2.body).toContain("submitted");
       expect(r2.body).toContain(`<th>Entity</th><td>${CERT_ORGANISATION}</td>`);
+    } finally {
+      await stop();
+      try {
+        rmSync(pubDir, { recursive: true, force: true });
+      } catch {}
+      try {
+        rmSync(authDir, { recursive: true, force: true });
+      } catch {}
+      try {
+        rmSync(sigConfigPath, { force: true });
+      } catch {}
+    }
+  });
+
+  it("stores and shows an insufficient-evidence submission warning", async () => {
+    const pubDir = tmpDir();
+    const authDir = tmpDir();
+    const sigConfigPath = createSigningConfig(tmpDir());
+    const { url, stop } = await startServer({
+      publicationDir: pubDir,
+      dataCollectionGui: true,
+      authoringDir: authDir,
+      adminToken: "submit-warning",
+      signingConfigPath: sigConfigPath,
+    });
+    try {
+      const body = encodeForm({
+        targetListKey: "eu_test_pid",
+        entityName: CERT_ORGANISATION,
+        entityStreetAddress: "123 Main St",
+        entityCountry: "DK",
+        entityInformationURI: "https://example.com/test",
+        entityEmail: "trust@entity.example",
+        entityTelephone: "+39 02 1234567",
+        responsibleMemberState: "DK",
+        "service[0].serviceType": "issuance",
+        "service[0].serviceName": "Test PID Issuance",
+        "service[0].certificatePem": PID_ISSUING_CA,
+        "service[0].serviceUniqueIdentifier": "https://example.com/pid/1",
+      });
+      const posted = await httpPost(`${url}/onboarding/pid-provider`, body);
+      expect(posted.status).toBe(303);
+      const appId = posted.headers.location!.split("/").pop()!;
+
+      const stored = JSON.parse(
+        readFileSync(join(authDir, `${appId}.json`), "utf-8"),
+      ) as { warnings?: Array<{ field: string; message: string }> };
+      expect(stored.warnings).toHaveLength(1);
+      expect(stored.warnings?.[0]?.field).toBe("service[0].certificatePem");
+      expect(stored.warnings?.[0]?.message).toContain(
+        "possible certification path",
+      );
+
+      const submitted = await httpGet(`${url}/onboarding/submitted/${appId}`);
+      expect(submitted.status).toBe(200);
+      expect(submitted.body).toContain("Submission warning");
+      expect(submitted.body).toContain("possible certification path");
+
+      const login = await httpGet(`${url}/admin?token=submit-warning`);
+      const cookie = extractCookie(login.cookies);
+      const review = await httpGet(
+        `${url}/admin/applications/${appId}`,
+        cookie,
+      );
+      expect(review.status).toBe(200);
+      expect(review.body).toContain("Submission warning");
+      expect(review.body).toContain("possible certification path");
+    } finally {
+      await stop();
+      try {
+        rmSync(pubDir, { recursive: true, force: true });
+      } catch {}
+      try {
+        rmSync(authDir, { recursive: true, force: true });
+      } catch {}
+      try {
+        rmSync(sigConfigPath, { force: true });
+      } catch {}
+    }
+  });
+
+  it("renders an application record written before warnings existed", async () => {
+    const pubDir = tmpDir();
+    const authDir = tmpDir();
+    const sigConfigPath = createSigningConfig(tmpDir());
+    const { url, stop } = await startServer({
+      publicationDir: pubDir,
+      dataCollectionGui: true,
+      authoringDir: authDir,
+      adminToken: "legacy-record",
+      signingConfigPath: sigConfigPath,
+    });
+    try {
+      const appId = "11111111-2222-3333-4444-555555555555";
+      writeFileSync(
+        join(authDir, `${appId}.json`),
+        JSON.stringify({
+          id: appId,
+          schemaVersion: 1,
+          family: "wallet-providers",
+          targetListKey: "eu_test_authority",
+          state: "submitted",
+          submittedAt: "2026-01-01T00:00:00Z",
+          applicantData: {
+            entityName: CERT_ORGANISATION,
+            entityStreetAddress: "123 Main St",
+            entityCountry: "IT",
+            entityInformationURI: "https://example.com/test",
+            entityEmail: "trust@entity.example",
+            entityTelephone: "+39 02 1234567",
+            services: [
+              {
+                serviceType: "issuance",
+                serviceName: "Test Issuance",
+                certificatePem: TEST_CERT,
+                serviceUniqueIdentifier: "https://example.com/svc/1",
+              },
+            ],
+          },
+        }),
+      );
+
+      const submitted = await httpGet(`${url}/onboarding/submitted/${appId}`);
+      expect(submitted.status).toBe(200);
+      expect(submitted.body).toContain("Your application has been submitted");
+      expect(submitted.body).not.toContain("Submission warning");
+
+      const login = await httpGet(`${url}/admin?token=legacy-record`);
+      const cookie = extractCookie(login.cookies);
+      const review = await httpGet(
+        `${url}/admin/applications/${appId}`,
+        cookie,
+      );
+      expect(review.status).toBe(200);
+      expect(review.body).toContain("Status");
+      expect(review.body).not.toContain("Submission warning");
     } finally {
       await stop();
       try {
