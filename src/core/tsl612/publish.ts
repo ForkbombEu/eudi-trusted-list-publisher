@@ -9,7 +9,8 @@
  * integrity-checked set.
  */
 import { X509Certificate } from "node:crypto";
-import { compileTrustedList } from "./compile.js";
+import { compileTrustedList, TslCompileError } from "./compile.js";
+import { tslCountryCodeProblems } from "./country-code.js";
 import { readTrustedListMetadata } from "./read.js";
 import { signTrustedList } from "./sign.js";
 import { validateTslXml } from "./schema.js";
@@ -92,6 +93,23 @@ export interface FixturePublicationResult {
 }
 
 /**
+ * Refuses a TS 119 612 input whose country-code fields are not the codes their
+ * clauses require. Both postal addresses (scheme operator and every provider)
+ * and SchemeTerritory are checked. Kept as an exported preflight so an audit
+ * can ask the same question the publication path asks, without signing.
+ */
+export function preflightTrustedListCountryCodes(
+  input: TrustedListInput,
+): void {
+  const problems = tslCountryCodeProblems(input);
+  if (problems.length === 0) return;
+  throw new TslCompileError(
+    problems.map((problem) => problem.message).join(" "),
+    problems[0]!.path,
+  );
+}
+
+/**
  * Compiles, signs and stores one immutable version.
  *
  * The healthy path is unchanged: every check gates the next and nothing that
@@ -106,6 +124,10 @@ export interface FixturePublicationResult {
 export function prepareTrustedListPublication(
   options: PublishTrustedListOptions,
 ): PreparedTrustedList {
+  /* The final country-code gate before compile, sign and store. A refusal here
+     leaves no version directory, manifest or consumed sequence behind. The
+     compiler repeats the check for callers that compile directly. */
+  preflightTrustedListCountryCodes(options.input);
   const healthyXml = compileTrustedList(options.input);
   const fixture = options.fixture;
   const mutations: AppliedMutation[] = [];

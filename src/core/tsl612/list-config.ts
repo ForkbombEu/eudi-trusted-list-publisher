@@ -14,6 +14,11 @@
  */
 import { isTslFamily, type TslFamily } from "./registry.js";
 import {
+  canonicalizeCountryCode,
+  countryCodeError,
+} from "../model/country-code.js";
+import { isTslEuMemberStateCode } from "./country-code.js";
+import {
   EU_LOTL_LOCATION,
   EU_LOTL_SCHEME_RULES,
   EU_LOTL_SCHEME_TERRITORY,
@@ -116,6 +121,15 @@ function stringArray(value: unknown, field: string): string[] {
 function parseLotlPointer(value: unknown): TrustedListLotlPointerConfig {
   if (!isRecord(value))
     throw new Error("Trusted List configuration entry is missing lotlPointer.");
+  const schemeTerritory = canonicalizeCountryCode(
+    requiredString(value, "schemeTerritory"),
+  );
+  const territoryProblem = countryCodeError(
+    "lotlPointer.schemeTerritory",
+    schemeTerritory,
+  );
+  if (territoryProblem)
+    throw new Error(`Trusted List configuration ${territoryProblem}`);
   return {
     location: requiredString(value, "location"),
     certificatesBase64Der: stringArray(
@@ -127,7 +141,7 @@ function parseLotlPointer(value: unknown): TrustedListLotlPointerConfig {
       "lotlPointer.schemeOperatorNames",
     ),
     schemeTypeCommunityRules: requiredString(value, "schemeTypeCommunityRules"),
-    schemeTerritory: requiredString(value, "schemeTerritory"),
+    schemeTerritory,
     tslType: requiredString(value, "tslType"),
     mimeType: requiredString(value, "mimeType"),
   };
@@ -153,11 +167,29 @@ export function parseTrustedListConfigEntry(
         `allowedServiceProfiles contains '${profile}', which is not a TS 119 612 service profile.`,
       );
   }
-  const territory = requiredString(value, "schemeTerritory");
+  const territory = canonicalizeCountryCode(
+    requiredString(value, "schemeTerritory"),
+  );
+  const territoryProblem = countryCodeError("schemeTerritory", territory);
+  if (territoryProblem)
+    throw new Error(`Trusted List configuration ${territoryProblem}`);
   if (territory === "EU")
     throw new Error(
       "A TS 119 612 Member State Trusted List states the responsible Member State as its Scheme Territory, not 'EU'.",
     );
+  if (!isTslEuMemberStateCode(territory))
+    throw new Error(
+      `Trusted List configuration schemeTerritory must be an EU Member State; '${territory}' is not one.`,
+    );
+  const operatorCountry = canonicalizeCountryCode(
+    requiredString(value, "schemeOperatorCountry"),
+  );
+  const operatorCountryProblem = countryCodeError(
+    "schemeOperatorCountry",
+    operatorCountry,
+  );
+  if (operatorCountryProblem)
+    throw new Error(`Trusted List configuration ${operatorCountryProblem}`);
   return {
     standard: TRUSTED_LIST_STANDARD,
     listKey: requiredString(value, "listKey"),
@@ -166,7 +198,7 @@ export function parseTrustedListConfigEntry(
     schemeOperatorLocality: requiredString(value, "schemeOperatorLocality"),
     ...optionalString(value, "schemeOperatorPostalCode"),
     ...optionalString(value, "schemeOperatorStateOrProvince"),
-    schemeOperatorCountry: requiredString(value, "schemeOperatorCountry"),
+    schemeOperatorCountry: operatorCountry,
     schemeOperatorEmail: requiredString(value, "schemeOperatorEmail"),
     schemeOperatorWebsite: requiredString(value, "schemeOperatorWebsite"),
     ...optionalString(value, "schemeOperatorTelephone"),

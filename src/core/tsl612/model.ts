@@ -11,7 +11,14 @@ export interface TslPostalAddress {
   readonly locality: string;
   readonly stateOrProvince?: string;
   readonly postalCode?: string;
-  /** Clause 5.3.5.1 / 5.4.3.1: the country of the address, as printed. */
+  /**
+   * Clause 5.3.5.1 / 5.4.3.1: the country of the address as a two-character
+   * code in accordance with clause 5.1.5(a) — uppercase ISO 3166-1 alpha-2,
+   * with 'UK' for the United Kingdom, 'EL' for Greece and 'EU' for
+   * Union-scoped values. It is published exactly as supplied; the compiler and
+   * the publication preflight refuse a name such as "Italy" rather than
+   * rewriting it.
+   */
   readonly countryName: string;
 }
 
@@ -50,7 +57,10 @@ export interface TslLotlPointer {
 export interface TslSchemeInformation {
   /** Clause 5.3.2. 1 for the first version, incremented on every publication. */
   readonly sequenceNumber: number;
-  /** Clause 5.3.10. The responsible Member State, never `EU`. */
+  /**
+   * Clause 5.3.10. The responsible Member State, never `EU`. It is a clause
+   * 5.1.5(a) code in TS 119 612 spelling: 'EL', not ISO's 'GR', for Greece.
+   */
   readonly schemeTerritory: string;
   readonly schemeOperatorName: string;
   readonly schemeOperatorAddress: TslPostalAddress;

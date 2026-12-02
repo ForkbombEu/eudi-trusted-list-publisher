@@ -32,12 +32,12 @@ import type {
   TslServiceHistoryInstance,
 } from "./model.js";
 import {
-  EU_MEMBER_STATE_CODES,
   isStrictBase64,
   isUtcDateTime,
   mailtoUri,
   telUri,
 } from "../model/lexical.js";
+import { tslCountryCodeProblems } from "./country-code.js";
 
 export class TslCompileError extends Error {
   constructor(
@@ -385,15 +385,16 @@ function writeProvider(
  */
 export function compileTrustedList(input: TrustedListInput): string {
   const scheme = input.schemeInformation;
+  /* Every country-code field — SchemeTerritory, both postal addresses — is
+     checked as given. A list that carries "Italy", lowercase, or an unknown
+     code is refused rather than silently rewritten before signing. */
+  const countryProblems = tslCountryCodeProblems(input);
+  if (countryProblems.length > 0)
+    fail(countryProblems[0]!.path, countryProblems[0]!.message);
   const territory = requireText(
     scheme.schemeTerritory,
     "schemeInformation.schemeTerritory",
   );
-  if (!EU_MEMBER_STATE_CODES.includes(territory))
-    fail(
-      "schemeInformation.schemeTerritory",
-      `SchemeTerritory must be the responsible EU Member State, not '${territory}'. An EU Member State list is not published for the Union as a whole.`,
-    );
   if (!Number.isInteger(scheme.sequenceNumber) || scheme.sequenceNumber < 1)
     fail(
       "schemeInformation.sequenceNumber",

@@ -84,6 +84,8 @@ function field(
     type?: string;
     rows?: number;
     placeholder?: string;
+    maxlength?: number;
+    pattern?: string;
   } = {},
 ): string {
   const error = errors?.[name]
@@ -93,10 +95,15 @@ function field(
   const required = options.required ? " required" : "";
   const mark = options.required ? " *" : "";
   const help = options.help ? `<p class="field-help">${options.help}</p>` : "";
+  const maxlength =
+    options.maxlength === undefined ? "" : ` maxlength="${options.maxlength}"`;
+  const pattern = options.pattern
+    ? ` pattern="${escape(options.pattern)}"`
+    : "";
   const control =
     options.rows && options.rows > 1
       ? `<textarea id="${name}" name="${name}" rows="${options.rows}"${required} placeholder="${escape(options.placeholder ?? "")}">${value}</textarea>`
-      : `<input type="${options.type ?? "text"}" id="${name}" name="${name}" value="${value}"${required} placeholder="${escape(options.placeholder ?? "")}">`;
+      : `<input type="${options.type ?? "text"}" id="${name}" name="${name}" value="${value}"${required}${maxlength}${pattern} placeholder="${escape(options.placeholder ?? "")}">`;
   return `
     <div class="form-group">
       <label for="${name}">${escape(label)}${mark}</label>
@@ -207,9 +214,12 @@ ${pageSection(`
     ${field("locality", "Locality", v, errors, { required: true })}
     ${field("stateOrProvince", "State or province", v, errors, {})}
     ${field("postalCode", "Postal code", v, errors, {})}
-    ${field("countryName", "Country", v, errors, {
+    ${field("countryName", "Country code", v, errors, {
       required: true,
-      help: "The country of the provider's registered address.",
+      maxlength: 2,
+      pattern: "[A-Za-z]{2}",
+      placeholder: "IT",
+      help: "Two-character ISO 3166-1 alpha-2 code of the provider's registered address, e.g. <code>IT</code>. Use <code>UK</code> for the United Kingdom and <code>EL</code> for Greece; <code>EU</code> is for Union-scoped values. A country name is not a code.",
     })}
     ${field("email", "Email", v, errors, { required: true, type: "email" })}
     ${field("website", "Website", v, errors, {

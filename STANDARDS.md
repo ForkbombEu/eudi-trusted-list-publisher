@@ -64,6 +64,39 @@ TS 119 612; they are not a Pub-EAA XML rendition.
   Providers and QEAA Providers families. Its artifact is XML signed with an
   enveloped XAdES-B-B signature, not JSON signed with Compact JAdES.
 
+### Country codes (clause 5.1.5)
+
+Clause 5.1.5 requires every country-code field ("CC") to be uppercase and to
+use either (a) ISO 3166-1 alpha-2 codes with three defined substitutions —
+`UK` for the United Kingdom, `EL` for Greece and `EU` when the field's scope is
+the European Union/Commission — or (b)/(c) a regional or recognised multi-state
+grouping identifier. The postal-address fields are narrower: clause 5.3.5.1
+requires "a two-character code in accordance with clause 5.1.5 (a)", and clause
+5.4.3.1 applies that format to the TSP postal address. This publisher therefore
+accepts only the clause 5.1.5(a) set in `CountryName` and `SchemeTerritory`;
+`GB` and `GR` are refused with a message naming `UK` and `EL`, and regional
+grouping identifiers are not accepted in those fields.
+
+`src/core/model/country-code.ts` is the shared policy (the ISO set plus
+`UK`/`EL`/`EU`, exact-value membership, and field-naming messages). TS 119 612
+uses `EL` for Greece in `SchemeTerritory` as well, so
+`src/core/tsl612/country-code.ts` derives the Member State set from the TS 119
+602 `EU_MEMBER_STATE_CODES` with that substitution. Applicant input may be
+trimmed and upper-cased at the form/parser boundary (an explicit
+canonicalisation); a country name such as "Italy" is never guessed and is
+refused. The compiler and the final publication preflight check values as
+given.
+
+Already-published versions are never rewritten. The two ordinary Credimi EAA
+and QEAA lists (sequence 2) carry `<CountryName>Italy</CountryName>` in a TSP
+address. Because a new TS 119 612 version carries every published provider
+over unchanged, the repaired preflight now refuses any further publication of
+those two lists until the provider's country is corrected through an
+authorized, explicit administrator action, which does not exist yet. The
+read-only `scripts/audit-tsl612-country-codes.mjs` reports the affected lists,
+their hashes, the offending field and the proposed code, and can write
+test-signed candidates for inspection; it never publishes.
+
 ## ETSI XML Schemas (TS 119 612)
 
 Vendored under `schemas/etsi/119612/`, byte-for-byte, from the ETSI Forge

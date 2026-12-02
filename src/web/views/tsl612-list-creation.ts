@@ -43,6 +43,8 @@ function field(
     help?: string;
     placeholder?: string;
     rows?: number;
+    maxlength?: number;
+    pattern?: string;
   } = {},
 ): string {
   const raw = values[name];
@@ -50,10 +52,15 @@ function field(
   const required = options.required ? " required" : "";
   const mark = options.required ? " *" : "";
   const help = options.help ? `<p class="field-help">${options.help}</p>` : "";
+  const maxlength =
+    options.maxlength === undefined ? "" : ` maxlength="${options.maxlength}"`;
+  const pattern = options.pattern
+    ? ` pattern="${escape(options.pattern)}"`
+    : "";
   const control =
     options.rows && options.rows > 1
       ? `<textarea id="${name}" name="${name}" rows="${options.rows}"${required} placeholder="${escape(options.placeholder ?? "")}">${value}</textarea>`
-      : `<input type="text" id="${name}" name="${name}" value="${value}"${required} placeholder="${escape(options.placeholder ?? "")}">`;
+      : `<input type="text" id="${name}" name="${name}" value="${value}"${required}${maxlength}${pattern} placeholder="${escape(options.placeholder ?? "")}">`;
   return `
     <div class="form-group">
       <label for="${name}">${escape(label)}${mark}</label>
@@ -148,7 +155,9 @@ ${options.notice ? `<div class="notice notice-info">${escape(options.notice)}</d
     ${field("schemeTerritory", "Scheme Territory", v, {
       required: true,
       placeholder: "IT",
-      help: "The responsible EU Member State, as a 2-letter code. Not <code>EU</code>: a Member State list states its own territory. The signing certificate's subject country (C) must equal this.",
+      maxlength: 2,
+      pattern: "[A-Za-z]{2}",
+      help: "The responsible EU Member State, as a two-character ISO 3166-1 alpha-2 code. Use <code>EL</code> for Greece, not <code>GR</code>. Not <code>EU</code>: a Member State list states its own territory. The signing certificate's subject country (C) must equal this.",
     })}
   </div>
 
@@ -161,9 +170,12 @@ ${options.notice ? `<div class="notice notice-info">${escape(options.notice)}</d
     ${field("schemeOperatorStreet", "Street address", v, { required: true })}
     ${field("schemeOperatorLocality", "Locality", v, { required: true })}
     ${field("schemeOperatorPostalCode", "Postal code", v, {})}
-    ${field("schemeOperatorCountry", "Country", v, {
+    ${field("schemeOperatorCountry", "Country code", v, {
       required: true,
       placeholder: "IT",
+      maxlength: 2,
+      pattern: "[A-Za-z]{2}",
+      help: "Two-character ISO 3166-1 alpha-2 code of the scheme operator's postal address. Use <code>UK</code> for the United Kingdom and <code>EL</code> for Greece. A country name is not a code.",
     })}
     ${field("schemeOperatorEmail", "Email", v, { required: true })}
     ${field("schemeOperatorWebsite", "Website", v, {

@@ -305,6 +305,7 @@ cp .env.example .env
 | ------------------------------------------- | ------------------------------------------------------------------------ |
 | `TLP_FIXTURE_KEY_DIR`, `TLP_FIXTURE_REPORT` | Signing material and report for `scripts/generate-pub-eaa-fixtures.mjs`. |
 | `TLP_TSL_FIXTURE_DIR`                       | Where the TS 119 612 EAA and QEAA fixture suites are written.            |
+| `TLP_TSL_COUNTRY_AUDIT_DIR`                 | Where `scripts/audit-tsl612-country-codes.mjs` writes test-signed successor candidates. |
 | `TLP_DEMO_KEY_DIR`                          | Signing material for the demonstration EAA/QEAA lists.                   |
 
 **Secrets that must never be committed**: `.env`, `TLP_ADMIN_TOKEN`,

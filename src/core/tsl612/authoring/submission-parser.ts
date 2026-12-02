@@ -27,6 +27,10 @@ import {
   classifyCertificateInput,
   CERTIFICATE_INPUT_MESSAGES,
 } from "../../authoring/certificate-input.js";
+import {
+  canonicalizeCountryCode,
+  countryCodeError,
+} from "../../model/country-code.js";
 import type {
   TslApplicantAddress,
   TslApplicationRecord,
@@ -149,12 +153,19 @@ export function parseTslSubmission(
   const address: TslApplicantAddress = {
     streetAddress: text(body, "streetAddress"),
     locality: text(body, "locality"),
-    countryName: text(body, "countryName"),
+    /* Explicit input canonicalisation: trim (already done by `text`) and
+       upper-case a value the applicant selected. It never maps a name to a
+       code; "Italy" stays "ITALY" and is refused below. */
+    countryName: canonicalizeCountryCode(text(body, "countryName")),
   };
   if (!address.streetAddress)
     add("streetAddress", "The street address is required.");
   if (!address.locality) add("locality", "The locality is required.");
-  if (!address.countryName) add("countryName", "The country is required.");
+  const countryProblem = countryCodeError(
+    "The provider's postal address country",
+    address.countryName,
+  );
+  if (countryProblem) add("countryName", countryProblem);
 
   const email = text(body, "email");
   if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))

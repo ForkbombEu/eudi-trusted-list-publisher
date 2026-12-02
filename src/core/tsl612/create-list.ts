@@ -37,11 +37,12 @@ import { normalizeDefectSelectionForStandard } from "../defects/registry.js";
 import { SAFE_KEY_RE } from "../publication/store.js";
 import { isTslFamily, type TslFamily } from "./registry.js";
 import { MAX_NEXT_UPDATE_MONTHS, TSL_MEDIA_TYPE } from "./constants.js";
+import { toUtcDateTime, schemeNameWithTerritory } from "../model/lexical.js";
 import {
-  toUtcDateTime,
-  EU_MEMBER_STATE_CODES,
-  schemeNameWithTerritory,
-} from "../model/lexical.js";
+  canonicalizeCountryCode,
+  countryCodeError,
+} from "../model/country-code.js";
+import { tslSchemeTerritoryProblem } from "./country-code.js";
 import type { TrustedListStore } from "../publication/tsl-store.js";
 import {
   unavailableInspectorEvaluation,
@@ -166,12 +167,13 @@ function validate(request: ResolvedCreateTrustedListRequest): string | null {
   for (const [field, value] of required) {
     if (!value || value.trim() === "") return `${field} is required.`;
   }
-  if (!/^[A-Z]{2}$/.test(request.schemeTerritory))
-    return "schemeTerritory must be a 2-letter ISO 3166-1 alpha-2 code.";
-  if (!EU_MEMBER_STATE_CODES.includes(request.schemeTerritory))
-    return `schemeTerritory must be an EU Member State; '${request.schemeTerritory}' is not one. A TS 119 612 Member State list is not published for the Union as a whole.`;
-  if (!/^[A-Z]{2}$/.test(request.schemeOperatorCountry))
-    return "schemeOperatorCountry must be a 2-letter ISO code.";
+  const territoryProblem = tslSchemeTerritoryProblem(request.schemeTerritory);
+  if (territoryProblem) return territoryProblem;
+  const operatorCountryProblem = countryCodeError(
+    "schemeOperatorCountry",
+    request.schemeOperatorCountry,
+  );
+  if (operatorCountryProblem) return operatorCountryProblem;
   if (request.allowedServiceProfiles.length === 0)
     return "Choose at least one service profile the list accepts: EAA Providers, QEAA Providers, or both.";
   for (const profile of request.allowedServiceProfiles) {
@@ -211,12 +213,15 @@ export async function createTrustedListList(
 ): Promise<CreateTrustedListResult> {
   if (submitted.schemeName.trim() === "")
     return { success: false, error: "schemeName is required." };
+  /* Explicit input canonicalisation at the creation boundary: trim and
+     upper-case the two codes the operator selected. Names are never mapped. */
+  const schemeTerritory = canonicalizeCountryCode(submitted.schemeTerritory);
+  const schemeOperatorCountry = canonicalizeCountryCode(
+    submitted.schemeOperatorCountry,
+  );
   const listKey =
     submitted.listKey ??
-    deriveListKeyFromParts(
-      submitted.schemeTerritory,
-      submitted.schemeOperatorName,
-    );
+    deriveListKeyFromParts(schemeTerritory, submitted.schemeOperatorName);
   let distributionPointUri = submitted.distributionPointUri?.trim() ?? "";
   if (!distributionPointUri && deps.publicBaseUrl?.trim()) {
     try {
@@ -234,9 +239,11 @@ export async function createTrustedListList(
   }
   const request: ResolvedCreateTrustedListRequest = {
     ...submitted,
+    schemeTerritory,
+    schemeOperatorCountry,
     schemeName: schemeNameWithTerritory(
       submitted.schemeName.trim(),
-      submitted.schemeTerritory,
+      schemeTerritory,
     ),
     distributionPointUri,
   };
