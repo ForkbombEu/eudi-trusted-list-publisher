@@ -30,6 +30,7 @@ import {
 import { getTslProfile } from "../registry.js";
 import { TslSigningError } from "../sign.js";
 import { MAX_NEXT_UPDATE_MONTHS } from "../constants.js";
+import { addUtcCalendarMonths } from "../../model/calendar.js";
 import type { TrustedListConfigEntry } from "../list-config.js";
 import type { TrustedListStore } from "../../publication/tsl-store.js";
 import {
@@ -325,13 +326,6 @@ export class TslApplicationService {
     }
   }
 
-  /** Six months after the issue time, the cap clause 5.3.15 sets. */
-  private nextUpdateFor(issue: Date): Date {
-    const next = new Date(issue);
-    next.setUTCMonth(next.getUTCMonth() + MAX_NEXT_UPDATE_MONTHS);
-    return next;
-  }
-
   /**
    * Builds the input for the next version: the published one, with every
    * existing provider preserved exactly, plus the candidate.
@@ -343,7 +337,10 @@ export class TslApplicationService {
     mutate: (providers: TslProvider[]) => TslProvider[] | { error: string },
   ): { input: TrustedListInput; sequence: number } | { error: string } {
     const issueTime = publicationInstant(issue);
-    const nextUpdate = publicationInstant(this.nextUpdateFor(issue));
+    /* Six calendar months, the cap clause 5.3.15 sets, clamped at month end. */
+    const nextUpdate = publicationInstant(
+      addUtcCalendarMonths(issue, MAX_NEXT_UPDATE_MONTHS),
+    );
     const sequence = current ? current.sequence + 1 : 1;
 
     const existing = current ? [...(current.input.providers ?? [])] : [];

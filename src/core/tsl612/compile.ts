@@ -38,6 +38,7 @@ import {
   telUri,
 } from "../model/lexical.js";
 import { tslCountryCodeProblems } from "./country-code.js";
+import { addUtcCalendarMonths } from "../model/calendar.js";
 
 export class TslCompileError extends Error {
   constructor(
@@ -145,8 +146,7 @@ function checkNextUpdate(issue: string, nextUpdate: string): void {
       "schemeInformation.nextUpdate",
       "NextUpdate must be later than ListIssueDateTime.",
     );
-  const limit = new Date(issued);
-  limit.setUTCMonth(limit.getUTCMonth() + MAX_NEXT_UPDATE_MONTHS);
+  const limit = addUtcCalendarMonths(issued, MAX_NEXT_UPDATE_MONTHS);
   if (next.getTime() > limit.getTime())
     fail(
       "schemeInformation.nextUpdate",

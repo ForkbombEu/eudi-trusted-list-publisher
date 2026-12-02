@@ -40,6 +40,7 @@ import {
   checkRelyingPartyCaCertificate,
 } from "../authoring/certificate-input.js";
 import { EU_MEMBER_STATE_CODES, isUtcDateTime } from "../model/lexical.js";
+import { addUtcCalendarMonths } from "../model/calendar.js";
 import {
   countryCodeError,
   isCountryOrGroupingCode,
@@ -223,9 +224,12 @@ export const LOTE_ARTIFACT_REQUIREMENTS: readonly LoteArtifactRequirement[] =
       id: "profile.next_update_window",
       source: "Tables D.1 to I.1 (Next update)",
       basis: "etsi",
-      requirement: "NextUpdate is at most 6 months after ListIssueDateTime.",
+      requirement:
+        "NextUpdate is at most 6 calendar months after ListIssueDateTime: the issue instant plus six months, with the day clamped to the last day of a shorter target month (W3C XML Schema dateTime + duration).",
       scope: "all",
       coverage: "checked",
+      limit:
+        "The standards do not define a month; the calendar-month reading with month-end clamp is the Publisher's documented interpretation.",
     },
     {
       id: "profile.self_pointer",
@@ -233,11 +237,11 @@ export const LOTE_ARTIFACT_REQUIREMENTS: readonly LoteArtifactRequirement[] =
         "Tables D.1, E.1, F.1, G.1, I.1 (Pointers to other LoTEs); clause 6.3.13",
       basis: "etsi",
       requirement:
-        "PointersToOtherLoTE contains a pointer to the list itself: its qualifiers name this LoTEType, scheme operator and territory, its location is one of the DistributionPoints, and one of its identities is the certificate that signed this artifact.",
+        "PointersToOtherLoTE contains one complete pointer to the list itself: a single pointer and one of its qualifiers name this LoTEType, scheme operator and territory and declare application/jose, its location is one of the DistributionPoints, and one of its identities is the certificate that signed this artifact. Properties are never combined across pointers or qualifiers; further pointers are allowed once one complete witness exists.",
       scope: ANNEX_D_TO_G_AND_I,
       coverage: "checked",
       limit:
-        "The pointer's MimeType 'application/jose' is local Publisher policy for the JAdES binding.",
+        "The MimeType 'application/jose' and the DistributionPoints location are local Publisher policy for the JAdES binding. Whether an alternate location serves the same list is not dereferenced; when DistributionPoints is absent the location is not constrained.",
     },
     {
       id: "profile.no_pointers",
@@ -638,13 +642,12 @@ function checkSchemeInformation(
         `${information.NextUpdate} has passed at publication time ${options.clock.toISOString()}; the list is expired.`,
       );
     if (issued && profile.maxNextUpdateMonths !== undefined) {
-      const latest = new Date(issued);
-      latest.setUTCMonth(latest.getUTCMonth() + profile.maxNextUpdateMonths);
+      const latest = addUtcCalendarMonths(issued, profile.maxNextUpdateMonths);
       if (nextUpdate > latest)
         add(
           "profile.next_update_window",
           `${SCHEME}.NextUpdate`,
-          `${profile.label} require it within ${profile.maxNextUpdateMonths} months of ListIssueDateTime.`,
+          `${profile.label} require it within ${profile.maxNextUpdateMonths} calendar months of ListIssueDateTime, i.e. no later than ${latest.toISOString()}.`,
         );
     }
   }
@@ -770,57 +773,63 @@ function checkPointers(
     : null;
   const distributionPoints = information.DistributionPoints ?? [];
   const operatorName = englishValue(information.SchemeOperatorName);
-  const selfPointers = pointers.filter((pointer) =>
-    (pointer.LoTEQualifiers ?? []).some(
-      (qualifier) =>
+
+  /*
+    One pointer and one of its qualifiers must together be the complete
+    self-pointer: this list's type, territory and operator, the JAdES media
+    type, a location that is one of this list's DistributionPoints and, when
+    the signer is known, the signing certificate among the pointer's
+    identities. Properties are never combined across pointers or qualifiers,
+    so a location from one row and an identity from another cannot pass.
+    Further pointers, including alternate or partial ones, are permitted once
+    one complete witness exists: the profile asks for a pointer to the list
+    itself, not for every pointer to be one.
+  */
+  const shortfalls: string[] = [];
+  for (const [pointerIndex, pointer] of pointers.entries()) {
+    const located =
+      distributionPoints.length === 0 ||
+      distributionPoints.includes(pointer.LoTELocation);
+    const signed =
+      signer === null ||
+      identityIncludes(pointer.ServiceDigitalIdentities ?? [], signer);
+    for (const [qualifierIndex, qualifier] of (
+      pointer.LoTEQualifiers ?? []
+    ).entries()) {
+      const names =
         qualifier.LoTEType === information.LoTEType &&
         qualifier.SchemeTerritory === information.SchemeTerritory &&
         operatorName !== "" &&
-        englishValue(qualifier.SchemeOperatorName) === operatorName,
-    ),
-  );
-  if (selfPointers.length === 0) {
-    add(
-      "profile.self_pointer",
-      path,
-      `${profile.label} require a pointer to the list itself: no pointer has a qualifier naming LoTEType '${information.LoTEType ?? ""}', territory '${information.SchemeTerritory ?? ""}' and scheme operator '${englishValue(information.SchemeOperatorName)}'.`,
-    );
-    return;
+        englishValue(qualifier.SchemeOperatorName) === operatorName;
+      if (!names) continue;
+      const missing = [
+        ...(located
+          ? []
+          : [
+              `location '${pointer.LoTELocation}' is none of the DistributionPoints (${distributionPoints.join(", ")})`,
+            ]),
+        ...(signed
+          ? []
+          : ["no identity is the certificate that signed this artifact"]),
+        ...(qualifier.MimeType === "application/jose"
+          ? []
+          : [
+              `MimeType '${qualifier.MimeType ?? "(missing)"}' is not 'application/jose'`,
+            ]),
+      ];
+      if (missing.length === 0) return;
+      shortfalls.push(
+        `[${pointerIndex}].LoTEQualifiers[${qualifierIndex}]: ${missing.join("; ")}`,
+      );
+    }
   }
-  const located = selfPointers.filter(
-    (pointer) =>
-      distributionPoints.length === 0 ||
-      distributionPoints.includes(pointer.LoTELocation),
+  add(
+    "profile.self_pointer",
+    path,
+    shortfalls.length === 0
+      ? `${profile.label} require a pointer to the list itself: no pointer has a qualifier naming LoTEType '${information.LoTEType ?? ""}', territory '${information.SchemeTerritory ?? ""}' and scheme operator '${operatorName}'.`
+      : `${profile.label} require one complete pointer to the list itself; no single pointer and qualifier provides every property (${shortfalls.join(" | ")}).`,
   );
-  if (located.length === 0)
-    add(
-      "profile.self_pointer",
-      `${path}[].LoTELocation`,
-      `the self pointer's location (${selfPointers.map((pointer) => pointer.LoTELocation).join(", ")}) is none of the DistributionPoints (${distributionPoints.join(", ")}).`,
-    );
-  if (
-    signer &&
-    !selfPointers.some((pointer) =>
-      identityIncludes(pointer.ServiceDigitalIdentities ?? [], signer),
-    )
-  )
-    add(
-      "profile.self_pointer",
-      `${path}[].ServiceDigitalIdentities`,
-      "no self-pointer identity is the certificate that signed this artifact, so a reader following the pointer cannot authenticate the list with it.",
-    );
-  if (
-    !selfPointers.some((pointer) =>
-      (pointer.LoTEQualifiers ?? []).some(
-        (qualifier) => qualifier.MimeType === "application/jose",
-      ),
-    )
-  )
-    add(
-      "profile.self_pointer",
-      `${path}[].LoTEQualifiers[].MimeType`,
-      "the self pointer does not declare 'application/jose' for the compact JAdES list.",
-    );
 }
 
 function checkEntities(

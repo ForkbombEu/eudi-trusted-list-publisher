@@ -13,6 +13,8 @@ import type {
 } from "../model/authoring.js";
 import { subjectKeyIdentifierBase64 } from "../model/x509-ski.js";
 import { certificateDerBase64, toUtcDateTime } from "../model/lexical.js";
+import { addUtcCalendarMonths } from "../model/calendar.js";
+import { MAX_NEXT_UPDATE_MONTHS } from "../profiles/wallet-provider/constants.js";
 import type { LoTEDocument } from "../model/types.js";
 import {
   InspectorClient,
@@ -315,8 +317,9 @@ export class ApplicationService {
     const profile = getProfile(app.family);
     const now = clock ?? new Date();
     const listIssueDateTime = now.toISOString();
-    const nextUpdate = new Date(
-      now.getTime() + 180 * 24 * 60 * 60 * 1000,
+    const nextUpdate = addUtcCalendarMonths(
+      now,
+      MAX_NEXT_UPDATE_MONTHS,
     ).toISOString();
     let existingEntities: AuthoringEntity[] = [];
     let nextSeq = 1;
@@ -879,8 +882,9 @@ export class ApplicationService {
     const now = clock ?? new Date();
     const listIssueDateTime = now.toISOString();
     const statusStartingTime = toUtcDateTime(now);
-    const nextUpdate = new Date(
-      now.getTime() + 180 * 24 * 60 * 60 * 1000,
+    const nextUpdate = addUtcCalendarMonths(
+      now,
+      MAX_NEXT_UPDATE_MONTHS,
     ).toISOString();
 
     let withoutIdentity = 0;
@@ -1077,8 +1081,9 @@ export class ApplicationService {
     const target = matches[0]!;
     const now = clock ?? new Date();
     const listIssueDateTime = now.toISOString();
-    const nextUpdate = new Date(
-      now.getTime() + 180 * 24 * 60 * 60 * 1000,
+    const nextUpdate = addUtcCalendarMonths(
+      now,
+      MAX_NEXT_UPDATE_MONTHS,
     ).toISOString();
     const input = normalizeToAuthoringInput(
       app,

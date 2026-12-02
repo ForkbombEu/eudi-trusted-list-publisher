@@ -14,6 +14,7 @@ import {
 } from "../profiles/registry.js";
 import { MAX_NEXT_UPDATE_MONTHS } from "../profiles/wallet-provider/constants.js";
 import { certificateDerBase64, toUtcDateTime } from "../model/lexical.js";
+import { addUtcCalendarMonths } from "../model/calendar.js";
 import type { AuthoringInput } from "../model/authoring.js";
 import { normalizeDefectSelectionForStandard } from "../defects/registry.js";
 import { unappliedSelectedDefects } from "../defects/fixture-metadata.js";
@@ -305,13 +306,11 @@ export async function createTrustedList(
 
   const now = (deps.now ?? (() => new Date()))();
   /*
-    Annex D/E cap NextUpdate at six months after the issue time. The arithmetic
-    is done in UTC: setMonth() works in local time, so crossing a daylight-saving
-    boundary would push the value an hour past the maximum and make the list
-    non-conformant.
+    Annex D/E cap NextUpdate at six calendar months after the issue time,
+    computed in UTC with the month-end clamp of `addUtcCalendarMonths()`, the
+    same arithmetic the compiler and preflight validate against.
   */
-  const nextUpdate = new Date(now);
-  nextUpdate.setUTCMonth(nextUpdate.getUTCMonth() + MAX_NEXT_UPDATE_MONTHS);
+  const nextUpdate = addUtcCalendarMonths(now, MAX_NEXT_UPDATE_MONTHS);
 
   let certPem: string;
   let keyPem: string;

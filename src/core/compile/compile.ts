@@ -32,6 +32,7 @@ import {
   normalizeUtcDateTime,
   schemeNameWithTerritory,
 } from "../model/lexical.js";
+import { addUtcCalendarMonths } from "../model/calendar.js";
 
 export interface CompileResult {
   document: LoTEDocument;
@@ -231,9 +232,9 @@ export function compileForProfile(
     Number.isFinite(listIssue.getTime()) &&
     Number.isFinite(nextUpdate.getTime())
   ) {
-    const latestNextUpdate = new Date(listIssue);
-    latestNextUpdate.setUTCMonth(
-      latestNextUpdate.getUTCMonth() + profile.maxNextUpdateMonths,
+    const latestNextUpdate = addUtcCalendarMonths(
+      listIssue,
+      profile.maxNextUpdateMonths,
     );
     if (nextUpdate > latestNextUpdate)
       throw new Error(

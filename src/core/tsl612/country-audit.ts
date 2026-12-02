@@ -26,7 +26,8 @@ import {
   COUNTRY_CODES,
 } from "../model/country-code.js";
 import { toUtcDateTime } from "../model/lexical.js";
-import { NS_TSL } from "./constants.js";
+import { addUtcCalendarMonths } from "../model/calendar.js";
+import { MAX_NEXT_UPDATE_MONTHS, NS_TSL } from "./constants.js";
 import {
   isTslEuMemberStateCode,
   tslSchemeTerritoryProblem,
@@ -476,8 +477,7 @@ export function buildSuccessorInput(
   const repaired = repairTrustedListCountryCodes(input, findings);
   if (repaired === null) return null;
   const now = options.now ?? new Date();
-  const nextUpdate = new Date(now);
-  nextUpdate.setUTCMonth(nextUpdate.getUTCMonth() + 6);
+  const nextUpdate = addUtcCalendarMonths(now, MAX_NEXT_UPDATE_MONTHS);
   const sequenceNumber = input.schemeInformation.sequenceNumber + 1;
   const listIssueDateTime = toUtcDateTime(now);
   const nextUpdateInstant = toUtcDateTime(nextUpdate);

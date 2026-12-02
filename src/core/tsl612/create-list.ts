@@ -38,6 +38,7 @@ import { SAFE_KEY_RE } from "../publication/store.js";
 import { isTslFamily, type TslFamily } from "./registry.js";
 import { MAX_NEXT_UPDATE_MONTHS, TSL_MEDIA_TYPE } from "./constants.js";
 import { toUtcDateTime, schemeNameWithTerritory } from "../model/lexical.js";
+import { addUtcCalendarMonths } from "../model/calendar.js";
 import {
   canonicalizeCountryCode,
   countryCodeError,
@@ -347,8 +348,7 @@ export async function createTrustedListList(
   };
 
   const issue = deps.now ? deps.now() : new Date();
-  const nextUpdate = new Date(issue);
-  nextUpdate.setUTCMonth(nextUpdate.getUTCMonth() + MAX_NEXT_UPDATE_MONTHS);
+  const nextUpdate = addUtcCalendarMonths(issue, MAX_NEXT_UPDATE_MONTHS);
 
   const family = entry.allowedServiceProfiles[0]!;
   /*

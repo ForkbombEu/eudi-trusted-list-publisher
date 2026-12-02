@@ -41,7 +41,10 @@ import {
   createTrustedListList,
   type CreateTrustedListRequest,
 } from "../src/core/tsl612/create-list.js";
-import { publishSignedLote } from "../src/core/publication/external-publication.js";
+import {
+  publishSignedLote,
+  type PublishSignedLoteResult,
+} from "../src/core/publication/external-publication.js";
 import { compileForProfile } from "../src/core/compile/compile.js";
 import { sign } from "../src/core/signing/signing.js";
 import { certificateDerBase64 } from "../src/core/model/lexical.js";
@@ -1565,6 +1568,229 @@ describe("signed-artifact semantic preflight", () => {
       );
     } finally {
       cleanup(dir);
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* One coherent self-pointer witness; calendar-month windows           */
+/* ------------------------------------------------------------------ */
+
+const OTHER_CERT = fixture("test-cert2.pem");
+
+type Pointer = NonNullable<
+  LoTEDocument["LoTE"]["ListAndSchemeInformation"]["PointersToOtherLoTE"]
+>[number];
+
+/** Replaces the compiled self-pointer with pointers derived from it. */
+function withPointers(
+  derive: (selfPointer: Pointer) => Pointer[],
+): (document: LoTEDocument) => void {
+  return (document) => {
+    const information = document.LoTE.ListAndSchemeInformation;
+    const selfPointer = structuredClone(information.PointersToOtherLoTE![0]!);
+    information.PointersToOtherLoTE = derive(selfPointer);
+  };
+}
+
+const otherIdentity = [
+  { X509Certificates: [{ val: certificateDerBase64(OTHER_CERT) }] },
+];
+
+async function publishWith(mutate: (document: LoTEDocument) => void): Promise<{
+  result: PublishSignedLoteResult;
+  stored: number | null;
+}> {
+  const dir = tmp("tlp-self-pointer-");
+  const store = new PublicationStore({ publicationDir: dir });
+  try {
+    const result = await publishSignedLote({
+      compactJws: await signedWalletLote(TEST_CERT, mutate),
+      certificatePem: TEST_CERT,
+      publicationStore: store,
+      inspectorClient: null,
+      clock: SIGNED_CLOCK,
+    });
+    return { result, stored: store.getHighestStoredSequence(WALLET_KEY) };
+  } finally {
+    cleanup(dir);
+  }
+}
+
+describe("one coherent self-pointer witness", () => {
+  it("accepts one complete pointer, several, and an extra pointer to another list", async () => {
+    for (const derive of [
+      (self: Pointer) => [self],
+      (self: Pointer) => [self, structuredClone(self)],
+      (self: Pointer) => [
+        {
+          ...structuredClone(self),
+          LoTELocation: "https://other.example/pid-list",
+          LoTEQualifiers: self.LoTEQualifiers.map((qualifier) => ({
+            ...qualifier,
+            LoTEType: "http://uri.etsi.org/19602/LoTEType/EUPIDProvidersList",
+          })),
+          ServiceDigitalIdentities: otherIdentity,
+        },
+        self,
+      ],
+    ]) {
+      const { result, stored } = await publishWith(withPointers(derive));
+      expect(result.success, result.success ? "" : result.error).toBe(true);
+      expect(stored).toBe(1);
+    }
+  });
+
+  it("refuses a location and a signer identity split across two pointers", async () => {
+    const { result, stored } = await publishWith(
+      withPointers((self) => [
+        { ...structuredClone(self), ServiceDigitalIdentities: otherIdentity },
+        {
+          ...structuredClone(self),
+          LoTELocation: "https://elsewhere.example/",
+        },
+      ]),
+    );
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.findings).toEqual([
+      expect.stringContaining("no single pointer and qualifier provides"),
+    ]);
+    expect(result.findings?.[0]).toContain(
+      "[0].LoTEQualifiers[0]: no identity is the certificate",
+    );
+    expect(result.findings?.[0]).toContain(
+      "[1].LoTEQualifiers[0]: location 'https://elsewhere.example/'",
+    );
+    expect(stored).toBeNull();
+  });
+
+  it("refuses a MIME type and a list type split across two qualifiers", async () => {
+    const { result, stored } = await publishWith(
+      withPointers((self) => {
+        const qualifier = self.LoTEQualifiers[0]!;
+        return [
+          {
+            ...self,
+            LoTEQualifiers: [
+              { ...qualifier, MimeType: "application/json" },
+              {
+                ...qualifier,
+                LoTEType:
+                  "http://uri.etsi.org/19602/LoTEType/EUPIDProvidersList",
+              },
+            ],
+          },
+        ];
+      }),
+    );
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.findings?.[0]).toContain(
+      "[0].LoTEQualifiers[0]: MimeType 'application/json' is not 'application/jose'",
+    );
+    expect(stored).toBeNull();
+  });
+
+  it("refuses a complete-looking pointer whose identity is not the signer", async () => {
+    const { result, stored } = await publishWith(
+      withPointers((self) => [
+        { ...self, ServiceDigitalIdentities: otherIdentity },
+      ]),
+    );
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.findings?.[0]).toMatch(
+      /^\[profile\.self_pointer\] .*no identity is the certificate that signed this artifact/,
+    );
+    expect(stored).toBeNull();
+  });
+});
+
+describe("six calendar months, not JavaScript month rollover", () => {
+  const withDates =
+    (issue: string, nextUpdate: string) => (document: LoTEDocument) => {
+      document.LoTE.ListAndSchemeInformation.ListIssueDateTime = issue;
+      document.LoTE.ListAndSchemeInformation.NextUpdate = nextUpdate;
+    };
+
+  it.each([
+    ["2026-08-31T00:00:00Z", "2027-02-28T00:00:00Z", true],
+    ["2026-08-31T00:00:00Z", "2027-02-28T00:00:01Z", false],
+    ["2026-08-31T00:00:00Z", "2027-03-01T00:00:00Z", false],
+    ["2026-08-30T00:00:00Z", "2027-02-28T00:00:00Z", true],
+    ["2026-08-30T00:00:00Z", "2027-03-02T00:00:00Z", false],
+  ])(
+    "signed list issued %s with NextUpdate %s is accepted: %s",
+    async (issue, nextUpdate, accepted) => {
+      const { result, stored } = await publishWith(
+        withDates(issue, nextUpdate),
+      );
+      expect(result.success).toBe(accepted);
+      expect(stored).toBe(accepted ? 1 : null);
+      if (!result.success)
+        expect(result.findings).toEqual([
+          expect.stringMatching(
+            /^\[profile\.next_update_window\] .*no later than 2027-02-28T00:00:00\.000Z\.$/,
+          ),
+        ]);
+    },
+  );
+
+  it("generates a default NextUpdate the validators accept at month end", async () => {
+    const h = publisher({ inspector: null });
+    const signingConfigPath = join(h.authoringDir, "signing.json");
+    try {
+      const result = await createTrustedList(listCreationRequest(), {
+        publicationStore: h.store,
+        signingConfigPath,
+        inspectorClient: null,
+        now: () => new Date("2026-08-31T00:00:00Z"),
+      });
+      expect(result.success, result.success ? "" : result.error).toBe(true);
+      if (!result.success) return;
+      const lote = JSON.parse(
+        (await h.store.loadVersionBytes(result.listKey, 1, "lote")) ?? "{}",
+      ) as LoTEDocument;
+      expect(lote.LoTE.ListAndSchemeInformation.ListIssueDateTime).toBe(
+        "2026-08-31T00:00:00Z",
+      );
+      expect(lote.LoTE.ListAndSchemeInformation.NextUpdate).toBe(
+        "2027-02-28T00:00:00Z",
+      );
+    } finally {
+      cleanup(h.authoringDir, h.publicationDir);
+    }
+  });
+
+  it("generates the same clamped default for a new XML Trusted List", async () => {
+    const h = tslHarness();
+    try {
+      const certificatePem = readFileSync(join(h.root, "signing.crt"), "utf-8");
+      const result = await createTrustedListList(
+        xmlCreationRequest(
+          join(h.root, "signing.key"),
+          join(h.root, "signing.crt"),
+          Buffer.from(new X509Certificate(certificatePem).raw).toString(
+            "base64",
+          ),
+        ),
+        {
+          store: h.store,
+          signingConfigPath: join(h.root, "signing.yaml"),
+          inspectorClient: null,
+          now: () => new Date("2026-12-31T00:00:00Z"),
+        },
+      );
+      expect(result.success, result.success ? "" : result.error).toBe(true);
+      if (!result.success) return;
+      const xml = h.store.loadVersion(result.listKey, 1).artifacts!.xml;
+      expect(xml).toContain(
+        "<ListIssueDateTime>2026-12-31T00:00:00Z</ListIssueDateTime>",
+      );
+      expect(xml).toContain("<dateTime>2027-06-30T00:00:00Z</dateTime>");
+    } finally {
+      cleanup(h.root);
     }
   });
 });

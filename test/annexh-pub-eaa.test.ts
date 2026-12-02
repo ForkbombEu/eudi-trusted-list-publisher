@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, mkdirSync, rmSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
+import { addUtcCalendarMonths } from "../src/core/model/calendar.js";
 import { tmpdir } from "node:os";
 import { randomBytes, X509Certificate } from "node:crypto";
 import { get as httpGetRaw, type Server } from "node:http";
@@ -326,8 +327,7 @@ describe("Annex H scheme information", () => {
     const scheme = document().LoTE.ListAndSchemeInformation;
     const issued = Date.parse(scheme.ListIssueDateTime);
     const next = Date.parse(scheme.NextUpdate);
-    const maximum = new Date(issued);
-    maximum.setUTCMonth(maximum.getUTCMonth() + 6);
+    const maximum = addUtcCalendarMonths(new Date(issued), 6);
     expect(next).toBeLessThanOrEqual(maximum.getTime());
   });
 

@@ -811,7 +811,18 @@ six implemented profiles.
 | Service certificate subject `O` = Trusted Entity Name, wherever a certificate is supplied                                                              | `checkCertificateSubjectOrganisation()` in the submission parser                                                                               |
 | Annex D/E service-certificate role: reject only locally decidable KeyUsage incompatibilities; warn on a possible CA path and absent KeyUsage                | `assessServiceCertificatesRole()` in the submission parser and `compileForProfile()`; local policy for Table D.3/E.3, not an ETSI KeyUsage rule    |
 | JAdES Baseline B `iat` integer NumericDate in the protected header                                                                                     | `src/core/signing/signing.ts`                                                                                                                  |
-| `NextUpdate` at most six months after the issue time                                                                                                   | UTC month arithmetic in `createTrustedList()`; the application path uses 180 days                                                              |
+| `NextUpdate` at most six months after the issue time                                                                                                   | `addUtcCalendarMonths()` in `src/core/model/calendar.ts`, used by every generator (list creation, application publication, TS 119 612 creation and successors, the country-audit successor plan) and every validator (both compilers and the signed-artifact preflight) |
+
+**What "six months" means here.** Neither TS 119 602 (Tables D.1 to I.1) nor
+TS 119 612 (clause 5.3.15) defines a month. The Publisher reads the window as
+six calendar months added to the UTC issue instant, keeping the time of day,
+with the day clamped to the last day of a shorter target month — the
+dateTime + duration algorithm of W3C XML Schema (1.0 Part 2 Appendix E;
+1.1 Part 2 Appendix E.3.3), the datatype both standards use. August 31 plus
+six months is February 28 (29 in a leap year), not March 3 as JavaScript's
+`setUTCMonth()` rollover would give; the boundary is inclusive. This is the
+Publisher's documented interpretation, not text from either standard, and no
+day count is substituted for it.
 
 Two rules constrain the **signing certificate** rather than the generated
 document, so they are properties of the operator's signing material:
@@ -855,6 +866,17 @@ its source, whether it is an ETSI requirement or local policy, and its coverage:
 | `profile.entity_contact`, `profile.entity_information_uri` | Tables D.2–I.2, clause 6.5.3.2           | checked     |
 | `profile.legal_basis` (H)                              | Table H.2                                    | schema      |
 | `external.trust`                                       | signer authorisation, trust anchors          | not checked |
+
+The self pointer is satisfied by **one coherent witness**: a single
+`OtherLoTEPointer` and one of its `LoTEQualifiers` must together name this
+list's LoTEType, territory and scheme operator, declare `application/jose`,
+point at one of the list's `DistributionPoints` and carry the signing
+certificate among its identities. A location from one pointer and an identity
+from another, or a MIME type from one qualifier and a list type from another,
+never combine into a pass; the refusal lists what each candidate lacks.
+Additional pointers, including ones to other lists or alternate locations, are
+allowed once one complete witness exists. Whether an alternate location serves
+the same list is not dereferenced.
 
 Freshness is measured against the publication time, not only between the two
 dates in the document: a list whose six-month window is valid but whose
