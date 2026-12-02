@@ -11,6 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { deriveListKeyFromParts } from "../authoring/list-creation.js";
 import { writeSigningConfigWithEntry } from "../authoring/list-creation.js";
 import { loadSigningConfig } from "../authoring/signing-config.js";
+import { TslSigningError } from "./sign.js";
 import { checkTrustedListSigningCertificate } from "./signing-certificate.js";
 import {
   assessTrustedListCandidate,
@@ -125,6 +126,8 @@ export type CreateTrustedListResult =
       readonly inspector?: InspectorEvaluation;
       /** Present only for an intentionally broken list. */
       readonly fixture?: FixtureMetadata;
+      /** The version committed but its Inspector evidence could not be filed. */
+      readonly warning?: string;
     }
   | {
       readonly success: false;
@@ -132,6 +135,8 @@ export type CreateTrustedListResult =
       readonly code?: string;
       /** The Inspector evidence behind a gate refusal, when it exists. */
       readonly inspector?: InspectorEvaluation;
+      /** Local preflight findings behind a refusal. */
+      readonly findings?: readonly string[];
     };
 
 type ResolvedCreateTrustedListRequest = Omit<
@@ -427,6 +432,9 @@ export async function createTrustedListList(
         error instanceof Error ? error.message : String(error)
       }`,
       code: "LOCAL_PREFLIGHT_FAILED",
+      ...(error instanceof TslSigningError && error.findings.length > 0
+        ? { findings: [...error.findings] }
+        : {}),
     };
   }
 
@@ -482,6 +490,7 @@ export async function createTrustedListList(
     };
   }
 
+  let evidenceWarning: string | undefined;
   if (inspector) {
     try {
       deps.store.writeInspectorEvaluation(
@@ -490,15 +499,22 @@ export async function createTrustedListList(
         `${JSON.stringify(inspector, null, 2)}\n`,
       );
     } catch {
-      /* evidence only; the published version is already committed */
+      /*
+        The version is committed. A missing evidence file is reported, not
+        hidden: the version page will read it as unavailable, which is
+        accurate, and no caller is told a validation pass was recorded.
+      */
+      evidenceWarning = `Version ${published.sequenceNumber} of '${listKey}' was published, but its Inspector evaluation could not be stored. It will read as unavailable.`;
     }
   } else if (deps.inspectorClient) {
-    inspector = await evaluatePublishedTrustedList(
+    const stored = await evaluatePublishedTrustedList(
       deps.store,
       deps.inspectorClient,
       published,
       source,
     );
+    inspector = stored.evaluation;
+    evidenceWarning = stored.warning;
   }
 
   /*
@@ -537,6 +553,7 @@ export async function createTrustedListList(
     sequenceNumber: published.sequenceNumber,
     ...(inspector ? { inspector } : {}),
     ...(fixture ? { fixture } : {}),
+    ...(evidenceWarning ? { warning: evidenceWarning } : {}),
   };
 }
 

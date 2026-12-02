@@ -411,7 +411,14 @@ paths:
               schema:
                 $ref: "#/components/schemas/CreateTrustedListResponse"
         "400":
-          description: The request was rejected; the message says why
+          description: >-
+            The request was rejected. `error` and `message` are always present;
+            `code`, `findings` and `inspector` are added when the service
+            produced a structured refusal.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
           description: Missing or invalid administrator token
   /api/v1/lists/{listKey}/versions/{sequence}/fixture:
@@ -479,13 +486,47 @@ paths:
               schema:
                 $ref: "#/components/schemas/CreateXmlTrustedListResponse"
         "400":
-          description: The request was rejected; the message says why
+          description: >-
+            The request was rejected. `error` and `message` are always present;
+            `code`, `findings` and `inspector` are added when the service
+            produced a structured refusal.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
           description: Missing or invalid administrator token
         "404":
           description: This server has no signing configuration
 components:
   schemas:
+    ErrorResponse:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+          description: Machine-readable error kind, e.g. `bad_request`.
+        message:
+          type: string
+          description: Human-readable explanation, suitable for display.
+        code:
+          type: string
+          description: >-
+            Stable refusal code, e.g. `LOCAL_PREFLIGHT_FAILED` or
+            `INSPECTOR_GATE_REJECTED`. Absent for request-shape errors.
+        findings:
+          type: array
+          items:
+            type: string
+          description: >-
+            Local signature, schema or Annex profile findings behind a refusal.
+        inspector:
+          $ref: "#/components/schemas/InspectorEvaluation"
+          description: >-
+            The gate evaluation behind an `INSPECTOR_GATE_REJECTED` refusal.
+            Its `summary.assessment.overall` says whether the assessment failed,
+            was incomplete, or was unavailable.
     ListSummary:
       type: object
       properties:
@@ -776,6 +817,11 @@ components:
           type: string
         inspector:
           $ref: "#/components/schemas/InspectorSummary"
+        warning:
+          type: string
+          description: >-
+            The version committed, but its Inspector evidence could not be
+            filed; the version reads as unavailable until it is re-assessed.
         intentionallyBroken:
           type: boolean
         defects:
@@ -898,6 +944,11 @@ components:
           type: string
         inspector:
           $ref: "#/components/schemas/InspectorSummary"
+        warning:
+          type: string
+          description: >-
+            The version committed, but its Inspector evidence could not be
+            filed; the version reads as unavailable until it is re-assessed.
     InspectorSummary:
       type: object
       properties:

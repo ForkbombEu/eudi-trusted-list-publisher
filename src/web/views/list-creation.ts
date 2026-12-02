@@ -236,6 +236,8 @@ export interface CreatedListSummary {
   expectedInspectorFailures?: string[];
   actualInspectorFailures?: string[];
   missingFailures?: string[];
+  /** The version committed but its Inspector evidence could not be filed. */
+  warning?: string;
 }
 
 export function createdListHtml(summary: CreatedListSummary): string {
@@ -245,6 +247,11 @@ export function createdListHtml(summary: CreatedListSummary): string {
   return `
 ${hero}
 ${pageSection(`
+${
+  summary.warning
+    ? `<div class="warn-msg">${escape(summary.warning)}</div>`
+    : ""
+}
 ${
   broken
     ? `<div class="notice notice-warning"><strong>Intentionally broken test

@@ -6,13 +6,22 @@
  * state rather than message wording wherever the store can answer the question.
  */
 import { describe, expect, it, vi } from "vitest";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { X509Certificate } from "node:crypto";
+import { createPrivateKey, X509Certificate } from "node:crypto";
 import {
   ApplicationService,
   AuthoringStore,
+  createTrustedList,
+  deriveListKeyFromParts,
+  type PubEAAProviderApplicantData,
   type SigningConfig,
   type WalletProviderApplicantData,
 } from "../src/core/authoring/index.js";
@@ -28,6 +37,17 @@ import {
   type TrustedListConfigEntry,
 } from "../src/core/tsl612/list-config.js";
 import { mintCertificate } from "../src/core/authoring/defects.js";
+import {
+  createTrustedListList,
+  type CreateTrustedListRequest,
+} from "../src/core/tsl612/create-list.js";
+import { publishSignedLote } from "../src/core/publication/external-publication.js";
+import { compileForProfile } from "../src/core/compile/compile.js";
+import { sign } from "../src/core/signing/signing.js";
+import { certificateDerBase64 } from "../src/core/model/lexical.js";
+import type { AuthoringInput } from "../src/core/model/authoring.js";
+import { createWebServer } from "../src/web/server.js";
+import type { AddressInfo } from "node:net";
 
 const fixture = (name: string): string =>
   readFileSync(resolve(import.meta.dirname, "fixtures", name), "utf-8");
@@ -674,11 +694,488 @@ describe("TS 119 612 preflight and commit boundary", () => {
 
       expect(result.ok).toBe(false);
       if (result.ok) return;
-      expect(result.code).toBe("PUBLICATION_FAILED");
+      expect(result.code).toBe("LOCAL_PREFLIGHT_FAILED");
+      expect(
+        "findings" in result ? result.findings?.length : 0,
+      ).toBeGreaterThan(0);
       expect(h.store.getHighestStoredSequence(TSL_KEY)).toBeNull();
       expect(h.service.get(id)?.state).toBe("approved");
     } finally {
       cleanup(h.root);
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Creation, CLI publish and web error surfaces                        */
+/* ------------------------------------------------------------------ */
+
+function walletAuthoringInput(serviceCertPem: string): AuthoringInput {
+  return {
+    schemeOperator: {
+      name: [{ lang: "en", value: "Test" }],
+      postalAddress: [
+        { lang: "en", StreetAddress: "1 Scheme Street", Country: "IT" },
+      ],
+      electronicAddress: [
+        { lang: "en", uriValue: "mailto:trustedlists@scheme.example" },
+        { lang: "en", uriValue: "https://scheme.example" },
+      ],
+    },
+    scheme: {
+      schemeName: [{ lang: "en", value: "Test Wallet Providers List" }],
+      schemeTerritory: "EU",
+      distributionPoints: ["https://scheme.example/latest"],
+      schemeInformationURI: [
+        { lang: "en", uriValue: "https://scheme.example/scheme" },
+        { lang: "en", uriValue: "https://scheme.example/practice-statement" },
+      ],
+      policyUri: "https://scheme.example/policy",
+    },
+    listIssueDateTime: "2026-01-01T00:00:00Z",
+    nextUpdate: "2026-07-01T00:00:00Z",
+    loTESequenceNumber: 1,
+    entities: [
+      {
+        teName: [{ lang: "en", value: "Test Provider" }],
+        tePostalAddress: [
+          { lang: "en", StreetAddress: "2 Provider Street", Country: "IT" },
+        ],
+        teElectronicAddress: [
+          { lang: "en", uriValue: "mailto:trust@provider.example" },
+        ],
+        teInformationURI: [
+          {
+            lang: "en",
+            uriValue:
+              "http://uri.etsi.org/19602/ListOfTrustedEntities/WalletProvider/IT",
+          },
+        ],
+        services: [
+          {
+            serviceTypeIdentifier:
+              "http://uri.etsi.org/19602/SvcType/WalletSolution/Issuance",
+            serviceName: [{ lang: "en", value: "Wallet Issuance" }],
+            serviceDigitalIdentity: {
+              x509Certificates: [certificateDerBase64(serviceCertPem)],
+            },
+            serviceUniqueIdentifier: "https://provider.example/service/1",
+          },
+        ],
+      },
+    ],
+  };
+}
+
+async function testSigningKey(): Promise<globalThis.CryptoKey> {
+  const privateKey = createPrivateKey(readFileSync(TEST_KEY_PATH, "utf-8"));
+  return globalThis.crypto.subtle.importKey(
+    "jwk",
+    privateKey.export({ format: "jwk" }) as JsonWebKey,
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["sign"],
+  );
+}
+
+/**
+ * The healthy document is compiled with the test signing certificate, then the
+ * service certificate is swapped before signing. That is the only way to reach
+ * the signed-artifact route with a profile violation: the administrative
+ * compiler would otherwise refuse it before the CLI is involved.
+ */
+async function signedWalletLote(
+  serviceCertPem: string = TEST_CERT,
+): Promise<string> {
+  const { document } = compileForProfile(
+    "wallet-providers",
+    walletAuthoringInput(TEST_CERT),
+  );
+  if (serviceCertPem !== TEST_CERT) {
+    const service =
+      document.LoTE.TrustedEntitiesList![0]!.TrustedEntityServices[0]!
+        .ServiceInformation;
+    service.ServiceDigitalIdentity.X509Certificates = [
+      { val: certificateDerBase64(serviceCertPem) },
+    ];
+  }
+  const signed = await sign({
+    document,
+    key: await testSigningKey(),
+    certificatePem: TEST_CERT,
+    signingTime: new Date("2026-01-01T00:00:00Z"),
+  });
+  return signed.compact;
+}
+
+/**
+ * Annex H is the TS 119 602 profile that publishes a service status, so it is
+ * the one a withdrawal can act on.
+ */
+function pubEaaApplicant(suffix: string): PubEAAProviderApplicantData {
+  return {
+    entityName: "Test",
+    entityStreetAddress: "1 Entity Street",
+    entityLocality: "Rome",
+    entityPostalCode: "00100",
+    entityCountry: "IT",
+    entityInformationURI: "https://entity.example/policies",
+    entityEmail: "trust@entity.example",
+    entityTelephone: "+39 02 1234567",
+    responsibleMemberState: "IT",
+    registrationIdentifier: "NTRIT-0000123456",
+    legalBasisReference: "OJ:EU32024R1183",
+    services: [
+      {
+        serviceType: "issuance",
+        serviceName: `Issuance ${suffix}`,
+        certificatePem: TEST_CERT,
+      },
+    ],
+  };
+}
+
+function listCreationRequest(): Parameters<typeof createTrustedList>[0] {
+  return {
+    family: "wallet-providers",
+    schemeName: "Test Wallet Providers List",
+    schemeOperatorName: "Test",
+    schemeTerritory: "EU",
+    schemeOperatorStreet: "1 Scheme Street",
+    schemeOperatorCountry: "IT",
+    schemeOperatorEmail: "trustedlists@scheme.example",
+    baseUrl: "https://scheme.example",
+    keyFile: TEST_KEY_PATH,
+    certFile: TEST_CERT_PATH,
+    defects: [],
+  };
+}
+
+function xmlCreationRequest(
+  keyFile: string,
+  certFile: string,
+  certificateDer: string,
+): CreateTrustedListRequest {
+  return {
+    schemeOperatorName: TSL_OPERATOR,
+    schemeTerritory: "IT",
+    schemeName: "Preflight Test Trusted List",
+    schemeOperatorStreet: "Via Roma 1",
+    schemeOperatorLocality: "Roma",
+    schemeOperatorPostalCode: "00100",
+    schemeOperatorCountry: "IT",
+    schemeOperatorEmail: "op@example.it",
+    schemeOperatorWebsite: "https://example.it",
+    schemeInformationUri: "https://example.it/scheme",
+    nationalSchemeRulesUri: "https://example.it/rules",
+    policyUri: "https://example.it/policy",
+    distributionPointUri: "https://example.it/list/trusted-list.xml",
+    lotlCertificatesBase64Der: [certificateDer],
+    lotlSchemeOperatorNames: [TSL_OPERATOR],
+    keyFile,
+    certFile,
+    allowedServiceProfiles: ["eaa-providers"],
+    defects: [],
+  };
+}
+
+describe("creation routes and CLI publish preflight", () => {
+  it("refuses a TS 119 602 list creation under a failed gate without writing", async () => {
+    const h = publisher({ inspector: stubInspector("conformant") });
+    const signingConfigPath = join(h.authoringDir, "signing.json");
+    try {
+      const result = await createTrustedList(listCreationRequest(), {
+        publicationStore: h.store,
+        signingConfigPath,
+        inspectorClient: stubInspector("failed"),
+        inspectorGate: GATE,
+      });
+
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(result.code).toBe("INSPECTOR_GATE_REJECTED");
+      expect(result.inspector?.summary.assessment?.overall).toBe("failed");
+      expect(h.store.getHighestStoredSequence("eu_test")).toBeNull();
+      expect(existsSync(signingConfigPath)).toBe(false);
+    } finally {
+      cleanup(h.authoringDir, h.publicationDir);
+    }
+  });
+
+  it("refuses a TS 119 612 list creation under a failed gate without writing", async () => {
+    const h = tslHarness();
+    try {
+      const certificatePem = readFileSync(join(h.root, "signing.crt"), "utf-8");
+      const certificateDer = Buffer.from(
+        new X509Certificate(certificatePem).raw,
+      ).toString("base64");
+      const signingConfigPath = join(h.root, "signing.yaml");
+      const result = await createTrustedListList(
+        xmlCreationRequest(
+          join(h.root, "signing.key"),
+          join(h.root, "signing.crt"),
+          certificateDer,
+        ),
+        {
+          store: h.store,
+          signingConfigPath,
+          inspectorClient: stubInspector("failed", { xml: true }),
+          inspectorGate: GATE,
+        },
+      );
+
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(result.code).toBe("INSPECTOR_GATE_REJECTED");
+      expect(
+        "inspector" in result
+          ? result.inspector?.summary.assessment?.overall
+          : undefined,
+      ).toBe("failed");
+      expect(
+        h.store.getHighestStoredSequence(
+          deriveListKeyFromParts("IT", TSL_OPERATOR),
+        ),
+      ).toBeNull();
+      expect(existsSync(signingConfigPath)).toBe(false);
+    } finally {
+      cleanup(h.root);
+    }
+  });
+
+  it("refuses a withdrawal under a failed gate without a new version", async () => {
+    const h = publisher({
+      config: signingConfig({ family: "pub-eaa-providers" }),
+      inspector: stubInspector("conformant"),
+    });
+    try {
+      const app = h.service.createApp(
+        LIST_KEY,
+        pubEaaApplicant("withdraw"),
+        "pub-eaa-providers",
+      );
+      expect(h.service.approve(app.id).success).toBe(true);
+      const id = app.id;
+      const published = await h.service.publishApplication(id);
+      expect(published.success, published.success ? "" : published.error).toBe(
+        true,
+      );
+
+      const gated = new ApplicationService(
+        new AuthoringStore({ authoringDir: h.authoringDir }),
+        h.store,
+        signingConfig({ family: "pub-eaa-providers" }),
+        null,
+        stubInspector("failed"),
+        GATE,
+      );
+      const result = await gated.withdrawApplication(id);
+
+      expect(result.success).toBe(false);
+      if (result.success || "publication" in result) return;
+      expect(result.errorCode).toBe("INSPECTOR_GATE_REJECTED");
+      expect(result.inspector?.summary.assessment?.overall).toBe("failed");
+      expect(h.store.getHighestStoredSequence(LIST_KEY)).toBe(1);
+      expect(
+        await h.store.loadVersionBytes(LIST_KEY, 2, "manifest"),
+      ).toBeNull();
+      expect(gated.getApplication(id)?.state).toBe("published");
+    } finally {
+      cleanup(h.authoringDir, h.publicationDir);
+    }
+  });
+
+  it("refuses a supersession under a failed gate without a new version", async () => {
+    const h = tslHarness({
+      inspector: stubInspector("conformant", { xml: true }),
+    });
+    try {
+      const provider = mintCertificate({
+        commonName: "provider",
+        organisation: "Example Provider SpA",
+        country: "IT",
+      });
+      if (!provider) throw new Error("openssl is required for this test");
+      const id = submitTsl(h, provider.certificatePem);
+      const published = await h.service.publish(id);
+      expect(published.ok, published.error).toBe(true);
+
+      const gated = new TslApplicationService({
+        applications: new TslApplicationStore({
+          applicationsDir: join(h.root, "applications"),
+        }),
+        store: h.store,
+        trustedListConfig: (listKey) => h.configs.get(listKey),
+        inspector: stubInspector("failed", { xml: true }),
+        inspectorGate: GATE,
+      });
+      const result = await gated.supersede(id);
+
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.code).toBe("INSPECTOR_GATE_REJECTED");
+      expect(
+        "inspector" in result
+          ? result.inspector?.summary.assessment?.overall
+          : undefined,
+      ).toBe("failed");
+      expect(h.store.getHighestStoredSequence(TSL_KEY)).toBe(1);
+      expect(gated.get(id)?.state).toBe("published");
+    } finally {
+      cleanup(h.root);
+    }
+  });
+
+  it("refuses an externally signed profile violation without writing", async () => {
+    const dir = tmp("tlp-cli-preflight-");
+    const store = new PublicationStore({ publicationDir: dir });
+    try {
+      const result = await publishSignedLote({
+        compactJws: await signedWalletLote(WRONG_USAGE_CERT),
+        certificatePem: TEST_CERT,
+        publicationStore: store,
+        inspectorClient: stubInspector("conformant"),
+      });
+
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(result.code).toBe("PROFILE_VALIDATION_FAILED");
+      expect(result.findings?.length).toBeGreaterThan(0);
+      expect(store.getHighestStoredSequence("eu_test")).toBeNull();
+      expect(store.readInspectorEvaluation("eu_test", 1)).toBeNull();
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it("gates the externally signed artifact before the store commit", async () => {
+    const dir = tmp("tlp-cli-gate-");
+    const store = new PublicationStore({ publicationDir: dir });
+    try {
+      const result = await publishSignedLote({
+        compactJws: await signedWalletLote(),
+        certificatePem: TEST_CERT,
+        publicationStore: store,
+        inspectorClient: stubInspector("failed"),
+        inspectorGate: GATE,
+      });
+
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(result.code).toBe("INSPECTOR_GATE_REJECTED");
+      expect(result.inspector?.summary.assessment?.overall).toBe("failed");
+      expect(store.getHighestStoredSequence("eu_test")).toBeNull();
+      expect(store.readInspectorEvaluation("eu_test", 1)).toBeNull();
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it("records Inspector evidence for a successful signed publication", async () => {
+    const dir = tmp("tlp-cli-evidence-");
+    const store = new PublicationStore({ publicationDir: dir });
+    try {
+      const result = await publishSignedLote({
+        compactJws: await signedWalletLote(),
+        certificatePem: TEST_CERT,
+        publicationStore: store,
+        inspectorClient: stubInspector("conformant"),
+      });
+
+      expect(result.success, result.success ? "" : result.error).toBe(true);
+      if (!result.success) return;
+      expect(result.publication.sequenceNumber).toBe(1);
+      expect(
+        JSON.parse(store.readInspectorEvaluation("eu_test", 1) ?? "{}").summary
+          .status,
+      ).toBe("pass");
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it("reports a failed Inspector-evidence write on list creation", async () => {
+    const h = publisher({ inspector: stubInspector("conformant") });
+    try {
+      vi.spyOn(h.store, "writeInspectorEvaluation").mockImplementation(() => {
+        throw new Error("disk full");
+      });
+      const result = await createTrustedList(listCreationRequest(), {
+        publicationStore: h.store,
+        signingConfigPath: join(h.authoringDir, "signing.json"),
+        inspectorClient: stubInspector("conformant"),
+      });
+
+      expect(result.success, result.success ? "" : result.error).toBe(true);
+      if (!result.success) return;
+      expect(result.warning).toContain("could not be stored");
+      expect(h.store.getHighestStoredSequence("eu_test")).toBe(1);
+      expect(h.store.readInspectorEvaluation("eu_test", 1)).toBeNull();
+    } finally {
+      cleanup(h.authoringDir, h.publicationDir);
+    }
+  });
+
+  it("carries structured refusal details on a JSON create route", async () => {
+    const root = tmp("tlp-web-structured-");
+    const server = createWebServer({
+      publicationDir: join(root, "publications"),
+      host: "127.0.0.1",
+      dataCollectionGui: true,
+      authoringDir: join(root, "authoring"),
+      adminToken: "test-token",
+      signingConfigPath: join(root, "signing.json"),
+      certificatesDir: join(root, "certificates"),
+      /* Unreachable by construction, so the gate sees an unavailable verdict. */
+      inspectorBaseUrl: "http://127.0.0.1:1",
+      inspectorGate: {
+        mode: "block-on-fail",
+        onUnavailable: "block",
+        onIncomplete: "block",
+      },
+    });
+    try {
+      await new Promise<void>((resolve) =>
+        server.listen(0, "127.0.0.1", resolve),
+      );
+      const { port } = server.address() as AddressInfo;
+      const response = await fetch(
+        `http://127.0.0.1:${port}/api/v1/admin/lists`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer test-token",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            family: "wallet-providers",
+            schemeName: "Test Wallet Providers List",
+            schemeOperatorName: "Test",
+            schemeTerritory: "EU",
+            schemeOperatorStreet: "1 Scheme Street",
+            schemeOperatorCountry: "IT",
+            schemeOperatorEmail: "trustedlists@scheme.example",
+            baseUrl: "https://scheme.example",
+            keyFile: TEST_KEY_PATH,
+            certFile: TEST_CERT_PATH,
+          }),
+        },
+      );
+
+      expect(response.status).toBe(400);
+      const body = (await response.json()) as {
+        error: string;
+        message: string;
+        code?: string;
+        inspector?: { summary?: { assessment?: { overall?: string } } };
+      };
+      expect(body.error).toBe("bad_request");
+      expect(body.message).toContain("INSPECTOR_GATE_UNAVAILABLE");
+      expect(body.code).toBe("INSPECTOR_GATE_REJECTED");
+      expect(body.inspector?.summary?.assessment?.overall).toBe("unavailable");
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      cleanup(root);
     }
   });
 });

@@ -19,6 +19,7 @@ import {
   inspectorCountsLabel,
 } from "./inspector-panel.js";
 import { countChip, pageHero, pageSection, panelHead } from "./layout.js";
+import { failureDetailsHtml } from "./failure-details.js";
 import { getTslProfile } from "../../core/tsl612/registry.js";
 import type { TslApplicationRecord } from "../../core/tsl612/authoring/application-model.js";
 import type { PublishPreview } from "../../core/tsl612/authoring/application-service.js";
@@ -28,6 +29,7 @@ import {
   deriveInspectorAssessment,
   inspectorStatusLabel,
   type InspectorEvaluation,
+  type InspectorSummary,
 } from "../../core/inspector/inspector.js";
 
 function escape(value: string): string {
@@ -98,7 +100,10 @@ export interface TslApplicationDetailInput {
   readonly preview?: PublishPreview;
   readonly previewError?: string;
   readonly message?: string;
+  readonly warning?: string;
   readonly error?: string;
+  readonly findings?: readonly string[];
+  readonly inspector?: InspectorSummary;
 }
 
 /** The administration review page for one EAA or QEAA application. */
@@ -111,7 +116,14 @@ export function tslApplicationDetailHtml(
     ? `<div class="notice notice-info">${escape(input.message)}</div>`
     : "";
   const failure = input.error
-    ? `<div class="notice notice-warning">${escape(input.error)}</div>`
+    ? `<div class="notice notice-warning">${escape(input.error)}</div>
+${failureDetailsHtml({
+  ...(input.findings ? { findings: input.findings } : {}),
+  ...(input.inspector ? { inspector: input.inspector } : {}),
+})}`
+    : "";
+  const warning = input.warning
+    ? `<div class="notice notice-warning">${escape(input.warning)}</div>`
     : "";
 
   const previewCard = input.previewError
@@ -186,6 +198,7 @@ export function tslApplicationDetailHtml(
 
   return `${pageHero({ title: escape(record.tspName) })}${pageSection(`
 ${notice}
+${warning}
 ${failure}
 
 <div class="card">

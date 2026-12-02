@@ -287,7 +287,7 @@ cp .env.example .env
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ADMIN_USER`, `ADMIN_PASSWORD` | When **both** are set, `/admin` asks for a username and password instead of a token. **Secrets.**                                                                                      |
 | `TLP_CERTIFICATES_DIR`         | Root for key/certificate pairs generated from the administration UI. Without it, server-side generation is disabled and the form says so.                                              |
-| `TLP_INSPECTOR_URL`            | Trust Inspector base URL. `serve` defaults to `https://trust-inspector.credimi.io`. Set it to an empty string to disable the integration, so no published artifact leaves the process. |
+| `TLP_INSPECTOR_URL`            | Trust Inspector base URL. `serve` and `publish` default to `https://trust-inspector.credimi.io`. Set it to an empty string to disable the integration, so no published artifact leaves the process. |
 | `TLP_INSPECTOR_GATE`           | `off` (default) assesses after the commit and never blocks it. `block-on-fail` assesses the exact signed candidate before the commit. Broken fixtures are never gated. |
 | `TLP_INSPECTOR_GATE_UNAVAILABLE` | When the gate is on: `allow` (default) or `block` an assessment that produced no verdict. |
 | `TLP_INSPECTOR_GATE_INCOMPLETE`  | When the gate is on: `allow` (default) or `block` an assessment that is not final. |
@@ -407,6 +407,7 @@ In order of importance:
 | `src/core/tsl612/defects.ts`                          | XML mutation engine                                              |
 | `src/core/tsl612/fixture-suite.ts`                    | The deterministic EAA and QEAA fixture suites                    |
 | `src/web/assets/openapi.yaml`                         | The published API description                                    |
+| `src/web/views/failure-details.ts`                    | Local findings and the Inspector gate verdict on a refusal       |
 | `test/`                                               | Acceptance and regression suites                                 |
 
 ### Custom components
@@ -722,6 +723,24 @@ policies change only whether the commit proceeds. Intentionally broken fixtures
 skip the gate: their purpose is to publish a known defect, so gating them would
 refuse every one. Local schema, profile and signature preflight always runs
 first and never depends on a network service.
+
+`trusted-list-publisher publish` applies the same order to an externally signed
+Compact JAdES artifact: signature verification, the pinned ETSI schema (and the
+pinned Annex H/I profile schemas), then the Annex rules that are decidable from
+the signed document itself — `LoTEType`, fixed territory, status determination
+approach, allowed service types, freshness, service supply points and the
+Annex D/E certificate roles. It cannot repeat the compile-time input checks the
+administration routes run before signing, because the authoring input is not
+part of a pre-signed artifact; the Inspector gate covers the remaining profile
+assessment. The command accepts the same `--inspector-url`,
+`--inspector-gate`, `--inspector-gate-unavailable` and
+`--inspector-gate-incomplete` options as `serve`. A refusal writes nothing and
+reports `code`, `findings` and the gate `inspector` evaluation.
+
+When a publication or creation succeeds but its `inspector.json` cannot be
+written, the result carries a `warning` saying the version will read as
+unavailable. The warning is not a validation pass: the missing evidence is
+reported on the API response, the confirmation page and the review page.
 
 #### Data migration and backward compatibility
 

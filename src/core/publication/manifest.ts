@@ -92,6 +92,8 @@ export class PublicationError extends Error {
   constructor(
     message: string,
     public readonly code: string,
+    /** The individual findings behind the refusal, when there are any. */
+    public readonly findings: readonly string[] = [],
   ) {
     super(message);
     this.name = "PublicationError";
@@ -137,12 +139,13 @@ export async function publish(
   }
 
   if (!verifyResult.valid) {
-    const reasons = verifyResult.findings
-      .map((f) => `${f.code}: ${f.message}`)
-      .join("; ");
+    const findings = verifyResult.findings.map(
+      (f) => `${f.code}: ${f.message}`,
+    );
     throw new PublicationError(
-      `Signature verification failed: ${reasons}`,
+      `Signature verification failed: ${findings.join("; ")}`,
       "SIGNATURE_INVALID",
+      findings,
     );
   }
 
@@ -178,6 +181,7 @@ export async function publish(
     throw new PublicationError(
       `ETSI schema validation failed: ${structuralFindings.join("; ")}`,
       "ETSI_SCHEMA_INVALID",
+      structuralFindings,
     );
   }
 

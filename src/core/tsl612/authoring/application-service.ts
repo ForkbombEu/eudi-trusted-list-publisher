@@ -28,6 +28,7 @@ import {
   type PreparedTrustedList,
 } from "../publish.js";
 import { getTslProfile } from "../registry.js";
+import { TslSigningError } from "../sign.js";
 import { MAX_NEXT_UPDATE_MONTHS } from "../constants.js";
 import type { TrustedListConfigEntry } from "../list-config.js";
 import type { TrustedListStore } from "../../publication/tsl-store.js";
@@ -63,14 +64,36 @@ export interface TslServiceResult<T> {
   readonly code?: string;
   /** The Inspector evidence behind a gate refusal, when it exists. */
   readonly inspector?: InspectorEvaluation;
+  /** Local preflight findings behind a refusal. */
+  readonly findings?: readonly string[];
+  /** A publication that committed but could not file all of its evidence. */
+  readonly warning?: string;
 }
 
-function fail<T>(error: string, code = "REFUSED"): TslServiceResult<T> {
-  return { ok: false, error, code };
+function fail<T>(
+  error: string,
+  code = "REFUSED",
+  findings?: readonly string[],
+): TslServiceResult<T> {
+  return { ok: false, error, code, ...(findings ? { findings } : {}) };
 }
 
-function succeed<T>(value: T): TslServiceResult<T> {
-  return { ok: true, value };
+function succeed<T>(value: T, warning?: string): TslServiceResult<T> {
+  return { ok: true, value, ...(warning ? { warning } : {}) };
+}
+
+/**
+ * A local preparation failure. Signature and schema findings are kept when the
+ * refusal came from `TslSigningError`, so a caller can act on them instead of
+ * parsing the message.
+ */
+function localPreflightFailure<T>(error: unknown): TslServiceResult<T> {
+  const message = error instanceof Error ? error.message : String(error);
+  return fail(
+    message,
+    "LOCAL_PREFLIGHT_FAILED",
+    error instanceof TslSigningError ? error.findings : undefined,
+  );
 }
 
 /**
@@ -486,10 +509,7 @@ export class TslApplicationService {
           allowedServiceProfiles: config.allowedServiceProfiles,
         });
       } catch (error) {
-        return fail<TslApplicationRecord>(
-          error instanceof Error ? error.message : String(error),
-          "PUBLICATION_FAILED",
-        );
+        return localPreflightFailure<TslApplicationRecord>(error);
       }
       const gate = await this.assessForGate(prepared);
       if (!gate.allowed)
@@ -541,8 +561,8 @@ export class TslApplicationService {
         } satisfies TslPartialCommit;
       }
 
-      await this.evaluate(published, gate.evaluation);
-      return succeed(updated);
+      const warning = await this.evaluate(published, gate.evaluation);
+      return succeed(updated, warning);
     });
   }
 
@@ -666,10 +686,7 @@ export class TslApplicationService {
           allowedServiceProfiles: config.allowedServiceProfiles,
         });
       } catch (error) {
-        return fail<TslApplicationRecord>(
-          error instanceof Error ? error.message : String(error),
-          "PUBLICATION_FAILED",
-        );
+        return localPreflightFailure<TslApplicationRecord>(error);
       }
       const gate = await this.assessForGate(prepared);
       if (!gate.allowed)
@@ -719,8 +736,8 @@ export class TslApplicationService {
         } satisfies TslPartialCommit;
       }
 
-      await this.evaluate(published, gate.evaluation);
-      return succeed(updated);
+      const warning = await this.evaluate(published, gate.evaluation);
+      return succeed(updated, warning);
     });
   }
 
@@ -851,7 +868,7 @@ export class TslApplicationService {
   private async evaluate(
     published: PreparedTrustedList,
     evaluation?: InspectorEvaluation,
-  ): Promise<void> {
+  ): Promise<string | undefined> {
     if (evaluation) {
       try {
         this.config.store.writeInspectorEvaluation(
@@ -860,18 +877,24 @@ export class TslApplicationService {
           `${JSON.stringify(evaluation, null, 2)}\n`,
         );
       } catch {
-        /* the version is committed; a missing file reads as unavailable */
+        /*
+          The version is committed. A missing evidence file is reported, not
+          hidden: the version page will read it as unavailable, which is
+          accurate, and no caller is told a validation pass was recorded.
+        */
+        return `Version ${published.sequenceNumber} of '${published.listKey}' was published, but its Inspector evaluation could not be stored. It will read as unavailable.`;
       }
-      return;
+      return undefined;
     }
     if (!this.config.inspector) return;
     const base = this.config.publicBaseUrl ?? "";
     const source = `${base}/lists/${published.listKey}/versions/${published.sequenceNumber}`;
-    await evaluatePublishedTrustedList(
+    const stored = await evaluatePublishedTrustedList(
       this.config.store,
       this.config.inspector,
       published,
       source,
     );
+    return stored.warning;
   }
 }

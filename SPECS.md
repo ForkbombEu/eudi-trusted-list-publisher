@@ -612,6 +612,27 @@ and reuses the result as evidence. `TLP_INSPECTOR_GATE_UNAVAILABLE` and
 assessment blocks; neither is ever recorded as a pass. Broken fixtures skip the
 gate. The default remains post-commit, nonblocking evidence.
 
+The CLI `publish` route runs `publishSignedLote()` from
+`src/core/publication/external-publication.ts`. It applies signature, ETSI schema
+and the Annex rules the signed document can answer: profile recognition, fixed
+territory, status determination approach, allowed service types, freshness,
+service supply points and Annex D/E certificate roles. The compile-time input
+checks performed before an administrative signature cannot be reproduced from a
+pre-signed artifact, because that authoring input is not carried in it; the
+optional Inspector gate is the deeper assessment on that route. A refusal
+returns a stable `code`, the local `findings` and, for a gate refusal, the
+`inspector` evaluation, and writes no version.
+
+A post-commit Inspector-evidence write failure is reported, never hidden. The
+TS 119 602 application service, list creation, TS 119 612 creation and the
+TS 119 612 publish/supersede actions return a `warning` that says the version
+will read as unavailable; no caller is told that a validation pass was stored.
+
+JSON refusal responses keep the existing `error` and `message` fields and add
+`code`, `findings` and `inspector` when the service produced them. The review
+pages render the same findings and the Inspector gate verdict under the error
+notice.
+
 ### Trusted List creation
 
 `src/core/authoring/list-creation.ts` declares a Trusted List and publishes its

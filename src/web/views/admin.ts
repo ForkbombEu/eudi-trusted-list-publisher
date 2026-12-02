@@ -7,6 +7,8 @@ import type { PublisherSettings } from "../../core/authoring/settings-store.js";
 import { LIST_FAMILIES } from "../../core/authoring/list-family-catalogue.js";
 import { familyChip, listChip } from "./colors.js";
 import { countChip, pageHero, pageSection, panelHead } from "./layout.js";
+import { failureDetailsHtml } from "./failure-details.js";
+import type { InspectorSummary } from "../../core/inspector/inspector.js";
 
 function escape(s: string): string {
   return s
@@ -177,6 +179,9 @@ export function adminApplicationsHtml(
 
 export interface DetailParams {
   error?: string;
+  errorCode?: string;
+  findings?: readonly string[];
+  inspector?: InspectorSummary;
   warning?: string;
   success?: string;
   published?: string;
@@ -230,6 +235,11 @@ export function adminApplicationDetailHtml(
 
   let messages = "";
   if (p.error) messages += `<div class="error-msg">${escape(p.error)}</div>`;
+  if (p.findings?.length || p.inspector)
+    messages += failureDetailsHtml({
+      ...(p.findings ? { findings: p.findings } : {}),
+      ...(p.inspector ? { inspector: p.inspector } : {}),
+    });
   if (p.warning) messages += `<div class="warn-msg">${escape(p.warning)}</div>`;
   if (p.success)
     messages += `<div class="success-msg">${escape(p.success)}</div>`;

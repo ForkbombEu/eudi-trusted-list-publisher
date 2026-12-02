@@ -102,6 +102,8 @@ export interface CreateListSuccess {
   inspector: InspectorEvaluation;
   /** Present only for an intentionally broken list. */
   fixture?: FixtureMetadata;
+  /** The version committed but its Inspector evidence could not be filed. */
+  warning?: string;
 }
 export type CreateListResult =
   | CreateListSuccess
@@ -111,6 +113,8 @@ export type CreateListResult =
       code?: string;
       /** The Inspector evidence behind a gate refusal, when it exists. */
       inspector?: InspectorEvaluation;
+      /** Local preflight findings behind a refusal. */
+      findings?: readonly string[];
     };
 
 /**
@@ -552,6 +556,7 @@ export async function createTrustedList(
             "No Trust Inspector client is configured, so the version was not assessed.",
             "not-configured",
           );
+    let evidenceWarning: string | undefined;
     try {
       deps.publicationStore.writeInspectorEvaluation(
         listKey,
@@ -559,7 +564,12 @@ export async function createTrustedList(
         JSON.stringify(inspector, null, 2),
       );
     } catch {
-      /* evidence only; the published version is already committed */
+      /*
+        The version is committed. A missing evidence file is reported, not
+        hidden: the version page will read it as unavailable, which is
+        accurate, and no caller is told a validation pass was recorded.
+      */
+      evidenceWarning = `Version 1 of '${listKey}' was published, but its Inspector evaluation could not be stored. It will read as unavailable.`;
     }
 
     let fixture: FixtureMetadata | undefined;
@@ -591,6 +601,7 @@ export async function createTrustedList(
       sequenceNumber: 1,
       inspector,
       ...(fixture ? { fixture } : {}),
+      ...(evidenceWarning ? { warning: evidenceWarning } : {}),
     };
   } catch (error) {
     return {

@@ -22,11 +22,14 @@ import {
   serializeSignedLoTE,
 } from "../core/signing/signing.js";
 import { verify } from "../core/verification/verification.js";
-import { publish, PublicationError } from "../core/publication/manifest.js";
 import { PublicationStore } from "../core/publication/store.js";
+import { publishSignedLote } from "../core/publication/external-publication.js";
 import type { AuthoringInput } from "../core/model/authoring.js";
 import type { LoTEDocument } from "../core/model/types.js";
-import { DEFAULT_INSPECTOR_BASE_URL } from "../core/inspector/inspector.js";
+import {
+  DEFAULT_INSPECTOR_BASE_URL,
+  InspectorClient,
+} from "../core/inspector/inspector.js";
 import { parseInspectorGatePolicy } from "../core/inspector/publication-gate.js";
 import {
   auditCertificateRoles,
@@ -313,7 +316,9 @@ program
 
 program
   .command("publish")
-  .description("Publish a signed LoTE to the immutable publication store")
+  .description(
+    "Publish a signed LoTE to the immutable publication store. Runs the local signature, ETSI schema and decidable Annex profile preflight first. The compile-time input checks used by the administration routes are unavailable on a pre-signed artifact; enable the Inspector gate for deeper profile assessment.",
+  )
   .requiredOption("-i, --input <path>", "Compact JAdES signed LoTE file")
   .requiredOption("-c, --cert-file <path>", "Expected signer certificate PEM")
   .option(
@@ -321,79 +326,101 @@ program
     "Publication root directory",
     process.env["TLP_PUBLICATION_DIR"] ?? "./publications",
   )
+  .option(
+    "--inspector-url <url>",
+    "Trust Inspector base URL. Empty disables the integration: no published artifact leaves this process.",
+    process.env["TLP_INSPECTOR_URL"] ?? DEFAULT_INSPECTOR_BASE_URL,
+  )
+  .option(
+    "--inspector-gate <mode>",
+    "Pre-commit Inspector gate for ordinary publications: off | block-on-fail",
+    process.env["TLP_INSPECTOR_GATE"] ?? "off",
+  )
+  .option(
+    "--inspector-gate-unavailable <policy>",
+    "When the gate is on, whether an unavailable Inspector blocks: allow | block",
+    process.env["TLP_INSPECTOR_GATE_UNAVAILABLE"] ?? "allow",
+  )
+  .option(
+    "--inspector-gate-incomplete <policy>",
+    "When the gate is on, whether an incomplete assessment blocks: allow | block",
+    process.env["TLP_INSPECTOR_GATE_INCOMPLETE"] ?? "allow",
+  )
   .action(async (options) => {
+    let inspectorGate;
+    try {
+      inspectorGate = parseInspectorGatePolicy(
+        String(options.inspectorGate),
+        String(options.inspectorGateUnavailable),
+        String(options.inspectorGateIncomplete),
+      );
+    } catch (e) {
+      exitWithDiagnostic(1, {
+        status: "error",
+        message:
+          e instanceof Error ? e.message : "Invalid Inspector gate policy",
+      });
+    }
+
     try {
       const content = readFileSync(options.input, "utf-8").trim();
       const certPem = readFileSync(options.certFile, "utf-8");
+      const inspectorUrl = String(options.inspectorUrl ?? "").trim();
 
-      const result = await publish({
+      const result = await publishSignedLote({
         compactJws: content,
         certificatePem: certPem,
+        publicationStore: new PublicationStore({
+          publicationDir: options.publicationDir,
+        }),
+        inspectorClient: inspectorUrl
+          ? new InspectorClient({ baseUrl: inspectorUrl })
+          : null,
+        inspectorGate,
       });
 
-      const store = new PublicationStore({
-        publicationDir: options.publicationDir,
-      });
-
-      const manifestJson = JSON.stringify(result.manifest, null, 2);
-
-      const storeResult = await store.store(
-        result,
-        content,
-        result.loteJson,
-        manifestJson,
-      );
-
-      if (storeResult.indexWarning) {
-        process.stderr.write(
-          JSON.stringify({
-            status: "published",
-            listKey: result.listKey,
-            sequenceNumber: result.sequenceNumber,
-            signatureValid: result.manifest.signatureValid,
-            etsiSchemaValid: result.manifest.etsiSchemaValid,
-            signerTrustStatus: result.manifest.signerTrustStatus,
-            compactJadesSha256: result.manifest.compactJadesSha256,
-            signingCertificateSha256: result.manifest.signingCertificateSha256,
-            indexWarning: storeResult.indexWarning,
-          }) + "\n",
-        );
-      } else {
-        process.stderr.write(
-          JSON.stringify({
-            status: "published",
-            listKey: result.listKey,
-            sequenceNumber: result.sequenceNumber,
-            signatureValid: result.manifest.signatureValid,
-            etsiSchemaValid: result.manifest.etsiSchemaValid,
-            signerTrustStatus: result.manifest.signerTrustStatus,
-            compactJadesSha256: result.manifest.compactJadesSha256,
-            signingCertificateSha256: result.manifest.signingCertificateSha256,
-          }) + "\n",
-        );
+      if (!result.success) {
+        exitWithDiagnostic(6, {
+          status: "error",
+          code: result.code,
+          message: result.error,
+          ...(result.findings ? { findings: result.findings } : {}),
+          ...(result.inspector ? { inspector: result.inspector } : {}),
+        });
       }
+
+      const published = result.publication;
+      const diagnostic = {
+        status: "published",
+        listKey: published.listKey,
+        sequenceNumber: published.sequenceNumber,
+        signatureValid: published.manifest.signatureValid,
+        etsiSchemaValid: published.manifest.etsiSchemaValid,
+        signerTrustStatus: published.manifest.signerTrustStatus,
+        compactJadesSha256: published.manifest.compactJadesSha256,
+        signingCertificateSha256: published.manifest.signingCertificateSha256,
+        inspectorStatus: result.inspector.summary.status,
+        ...(result.indexWarning ? { indexWarning: result.indexWarning } : {}),
+        ...(result.warning ? { warning: result.warning } : {}),
+      };
+      process.stderr.write(JSON.stringify(diagnostic) + "\n");
       process.stdout.write(
         JSON.stringify(
           {
             status: "ok",
-            listKey: result.listKey,
-            sequenceNumber: result.sequenceNumber,
-            signatureValid: result.manifest.signatureValid,
-            etsiSchemaValid: result.manifest.etsiSchemaValid,
-            signerTrustStatus: result.manifest.signerTrustStatus,
+            listKey: published.listKey,
+            sequenceNumber: published.sequenceNumber,
+            signatureValid: published.manifest.signatureValid,
+            etsiSchemaValid: published.manifest.etsiSchemaValid,
+            signerTrustStatus: published.manifest.signerTrustStatus,
+            inspectorStatus: result.inspector.summary.status,
+            ...(result.warning ? { warning: result.warning } : {}),
           },
           null,
           2,
         ) + "\n",
       );
     } catch (e) {
-      if (e instanceof PublicationError) {
-        exitWithDiagnostic(6, {
-          status: "error",
-          code: e.code,
-          message: e.message,
-        });
-      }
       exitWithDiagnostic(1, {
         status: "error",
         message: e instanceof Error ? e.message : "Unknown error",

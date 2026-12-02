@@ -94,6 +94,13 @@ export {
   type SignerInfo,
 } from "./publication/manifest.js";
 export {
+  publishSignedLote,
+  assessSignedLoteProfile,
+  type PublishSignedLoteOptions,
+  type PublishSignedLoteResult,
+  type SignedLotePreflightFailure,
+} from "./publication/external-publication.js";
+export {
   PublicationStore,
   loadVersionArtifacts,
   type StoreConfig,
@@ -202,6 +209,7 @@ export {
   evaluatePublishedTrustedList,
   type PublishedTrustedList,
   type PreparedTrustedList,
+  type StoredInspectorEvaluation,
 } from "./tsl612/publish.js";
 export {
   createTrustedListList,

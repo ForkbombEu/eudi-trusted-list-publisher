@@ -369,12 +369,22 @@ export async function assessTrustedListCandidate(
  * response beside it. Never throws: an Inspector that cannot be reached is a
  * fact about the evaluation, not a reason to undo a publication.
  */
+export interface StoredInspectorEvaluation {
+  readonly evaluation: InspectorEvaluation;
+  /**
+   * Set when the version is published but its evidence file could not be
+   * written. The version then reads as unavailable; that is reported, not
+   * hidden, and never presented as a validation pass.
+   */
+  readonly warning?: string;
+}
+
 export async function evaluatePublishedTrustedList(
   store: TrustedListStore,
   client: InspectorClient,
   published: PublishedTrustedList,
   source: string,
-): Promise<InspectorEvaluation> {
+): Promise<StoredInspectorEvaluation> {
   const evaluation = await assessTrustedListCandidate(
     client,
     published,
@@ -386,9 +396,16 @@ export async function evaluatePublishedTrustedList(
       published.sequenceNumber,
       `${JSON.stringify(evaluation, null, 2)}\n`,
     );
+    return { evaluation };
   } catch {
-    /* The evaluation is evidence, not an artifact: failing to file it must not
-       undo a version that is already published and verified. */
+    /*
+      The evaluation is evidence, not an artifact: failing to file it must not
+      undo a version that is already published and verified. The caller turns
+      this into a warning rather than a fabricated pass.
+    */
+    return {
+      evaluation,
+      warning: `Version ${published.sequenceNumber} of '${published.listKey}' was published, but its Inspector evaluation could not be stored. It will read as unavailable.`,
+    };
   }
-  return evaluation;
 }

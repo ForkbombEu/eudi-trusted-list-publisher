@@ -62,6 +62,7 @@ import {
 import {
   inspectorStatusLabel,
   InspectorClient,
+  type InspectorSummary,
 } from "../core/inspector/inspector.js";
 import type { InspectorGatePolicy } from "../core/inspector/publication-gate.js";
 import { TrustedListStore } from "../core/publication/tsl-store.js";
@@ -413,6 +414,30 @@ function sendJson(
     "application/json",
     cacheControl,
   );
+}
+
+/**
+ * The JSON error body. `error` and `message` stay exactly as they were so
+ * existing clients keep working; the structured refusal, its local findings and
+ * the gate evaluation are added beside them when the service produced them.
+ */
+function serviceErrorBody(
+  message: string,
+  details: {
+    code?: string;
+    findings?: readonly string[];
+    inspector?: unknown;
+  } = {},
+): Record<string, unknown> {
+  return {
+    error: "bad_request",
+    message,
+    ...(details.code ? { code: details.code } : {}),
+    ...(details.findings && details.findings.length > 0
+      ? { findings: [...details.findings] }
+      : {}),
+    ...(details.inspector ? { inspector: details.inspector } : {}),
+  };
 }
 
 function sendHtml(res: ServerResponse, status: number, body: string): void {
@@ -2442,6 +2467,7 @@ ${pageSection(
           expectedInspectorFailures: result.fixture?.expectedFailures.inspector,
           actualInspectorFailures: result.fixture?.actualFailures.inspector,
           missingFailures: result.fixture?.missingFailures,
+          ...(result.warning ? { warning: result.warning } : {}),
         }),
       ),
     );
@@ -2566,7 +2592,15 @@ ${pageSection(
     }
     const result = await createTrustedListFrom(fields);
     if (!result.success) {
-      sendJson(res, 400, { error: "bad_request", message: result.error });
+      sendJson(
+        res,
+        400,
+        serviceErrorBody(result.error, {
+          code: result.code,
+          findings: result.findings,
+          inspector: result.inspector,
+        }),
+      );
       logRequest("POST", url.pathname, 400, requestId);
       return;
     }
@@ -2581,6 +2615,7 @@ ${pageSection(
         sequenceNumber: result.sequenceNumber,
         versionUrl: `/lists/${result.listKey}/versions/${result.sequenceNumber}`,
         ...(result.inspector ? { inspector: result.inspector.summary } : {}),
+        ...(result.warning ? { warning: result.warning } : {}),
         /*
           The GUI and the API create the same artifacts, so the API reports the
           same negative-fixture evidence the confirmation page shows.
@@ -2874,6 +2909,11 @@ ${pageSection(
       }
       const detailParams = {
         error: url.searchParams.get("error") ?? undefined,
+        errorCode: url.searchParams.get("errorCode") ?? undefined,
+        findings: parseFindingsParam(url.searchParams.get("findings")),
+        inspector: parseInspectorSummaryParam(
+          url.searchParams.get("inspector"),
+        ),
         warning: url.searchParams.get("warning") ?? undefined,
         success: url.searchParams.get("success") ?? undefined,
         published: url.searchParams.get("published") ?? undefined,
@@ -3131,6 +3171,7 @@ ${pageSection(`
             actions: `<a class="btn btn-lg btn-on-primary" href="/lists/${encodeURIComponent(result.listKey)}">Open the Trusted List</a>
 <a class="btn btn-lg btn-outline-on-primary" href="/api/v1/lists/${encodeURIComponent(result.listKey)}/versions/${result.sequenceNumber}/trusted-list.xml">Download the XML</a>`,
           })}
+${result.warning ? `<div class="notice notice-warning">${escapeHtml(result.warning)}</div>` : ""}
 ${brokenListSectionHtml(result.fixture.selectedDefects, "TS 119 612")}
 ${pageSection(fixturePanelHtml(JSON.stringify(result.fixture)), {
   intro: { title: "Fixture evidence" },
@@ -3336,7 +3377,15 @@ ${pageSection(fixturePanelHtml(JSON.stringify(result.fixture)), {
       },
     );
     if (!result.success) {
-      sendJson(res, 400, { error: "bad_request", message: result.error });
+      sendJson(
+        res,
+        400,
+        serviceErrorBody(result.error, {
+          code: result.code,
+          findings: result.findings,
+          inspector: result.inspector,
+        }),
+      );
       logRequest("POST", url.pathname, 400, requestId);
       return;
     }
@@ -3356,6 +3405,7 @@ ${pageSection(fixturePanelHtml(JSON.stringify(result.fixture)), {
         xmlUrl: `/api/v1/lists/${result.listKey}/versions/${result.sequenceNumber}/trusted-list.xml`,
         sha2Url: `/api/v1/lists/${result.listKey}/versions/${result.sequenceNumber}/trusted-list.sha2`,
         ...(result.inspector ? { inspector: result.inspector.summary } : {}),
+        ...(result.warning ? { warning: result.warning } : {}),
         intentionallyBroken: Boolean(result.fixture),
         defects: result.fixture?.selectedDefects ?? [],
         ...(result.fixture ? { fixture: result.fixture } : {}),
@@ -3371,7 +3421,13 @@ ${pageSection(fixturePanelHtml(JSON.stringify(result.fixture)), {
     id: string,
     requestId: string,
     path: string,
-    extra: { message?: string; error?: string } = {},
+    extra: {
+      message?: string;
+      warning?: string;
+      error?: string;
+      findings?: readonly string[];
+      inspector?: InspectorSummary;
+    } = {},
   ): void {
     if (!tslApplicationService) {
       send404(res);
@@ -3418,7 +3474,10 @@ ${pageSection(fixturePanelHtml(JSON.stringify(result.fixture)), {
     const fields = parseFormBody(body);
 
     let message: string | undefined;
+    let warning: string | undefined;
     let error: string | undefined;
+    let findings: readonly string[] | undefined;
+    let inspector: InspectorSummary | undefined;
     switch (action) {
       case "approve": {
         const result = tslApplicationService.approve(id);
@@ -3434,16 +3493,27 @@ ${pageSection(fixturePanelHtml(JSON.stringify(result.fixture)), {
       }
       case "publish": {
         const result = await tslApplicationService.publish(id);
-        if (result.ok) message = "Published as a new immutable version.";
-        else error = result.error;
+        if (result.ok) {
+          message = "Published as a new immutable version.";
+          warning = result.warning;
+        } else {
+          error = result.error;
+          if ("findings" in result) findings = result.findings;
+          if ("inspector" in result) inspector = result.inspector?.summary;
+        }
         break;
       }
       case "supersede": {
         const result = await tslApplicationService.supersede(id);
-        if (result.ok)
+        if (result.ok) {
           message =
             "Published a new immutable version; the previous state is in ServiceHistory.";
-        else error = result.error;
+          warning = result.warning;
+        } else {
+          error = result.error;
+          if ("findings" in result) findings = result.findings;
+          if ("inspector" in result) inspector = result.inspector?.summary;
+        }
         break;
       }
       case "delete": {
@@ -3468,7 +3538,10 @@ ${pageSection(fixturePanelHtml(JSON.stringify(result.fixture)), {
     }
     sendXmlApplication(res, id, requestId, path, {
       ...(message ? { message } : {}),
+      ...(warning ? { warning } : {}),
       ...(error ? { error } : {}),
+      ...(findings ? { findings } : {}),
+      ...(inspector ? { inspector } : {}),
     });
   }
 
@@ -3751,7 +3824,7 @@ ${outcome}
               res.end();
               logRequest("POST", path, 303, requestId);
             } else {
-              redirectWithParams(res, appId, { error: r.error });
+              redirectWithParams(res, appId, failureParams(r));
               logRequest("POST", path, 400, requestId);
             }
             break;
@@ -3766,7 +3839,7 @@ ${outcome}
               res.end();
               logRequest("POST", path, 303, requestId);
             } else {
-              redirectWithParams(res, appId, { error: r.error });
+              redirectWithParams(res, appId, failureParams(r));
               logRequest("POST", path, 400, requestId);
             }
             break;
@@ -3780,7 +3853,7 @@ ${outcome}
               redirectWithParams(res, appId, params);
               logRequest("POST", path, 303, requestId);
             } else {
-              redirectWithParams(res, appId, { error: r.error });
+              redirectWithParams(res, appId, failureParams(r));
               logRequest("POST", path, 400, requestId);
             }
             break;
@@ -3794,7 +3867,7 @@ ${outcome}
               redirectWithParams(res, appId, params);
               logRequest("POST", path, 303, requestId);
             } else {
-              redirectWithParams(res, appId, { error: r.error });
+              redirectWithParams(res, appId, failureParams(r));
               logRequest("POST", path, 400, requestId);
             }
             break;
@@ -3808,7 +3881,7 @@ ${outcome}
               redirectWithParams(res, appId, params);
               logRequest("POST", path, 303, requestId);
             } else {
-              redirectWithParams(res, appId, { error: r.error });
+              redirectWithParams(res, appId, failureParams(r));
               logRequest("POST", path, 400, requestId);
             }
             break;
@@ -3822,7 +3895,7 @@ ${outcome}
               res.end();
               logRequest("POST", path, 303, requestId);
             } else {
-              redirectWithParams(res, appId, { error: r.error });
+              redirectWithParams(res, appId, failureParams(r));
               logRequest("POST", path, 400, requestId);
             }
             break;
@@ -3907,6 +3980,56 @@ ${outcome}
     res.writeHead(303, { Location: `/onboarding/submitted/${app.id}${query}` });
     res.end();
     logRequest("POST", form.path, 303, requestId);
+  }
+
+  function parseFindingsParam(value: string | null): string[] | undefined {
+    if (!value) return undefined;
+    try {
+      const parsed: unknown = JSON.parse(value);
+      return Array.isArray(parsed)
+        ? parsed.filter((item): item is string => typeof item === "string")
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function parseInspectorSummaryParam(
+    value: string | null,
+  ): InspectorSummary | undefined {
+    if (!value) return undefined;
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (typeof parsed === "object" && parsed !== null && "status" in parsed)
+        return parsed as InspectorSummary;
+      return undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The review-page failure parameters. The error notice keeps working on its
+   * own; the structured refusal, its findings and the gate verdict travel
+   * beside it so the page can explain why nothing was published.
+   */
+  function failureParams(result: {
+    error: string;
+    errorCode?: string;
+    code?: string;
+    findings?: readonly string[];
+    inspector?: unknown;
+  }): Record<string, string> {
+    const params: Record<string, string> = { error: result.error };
+    const code = result.errorCode ?? result.code;
+    if (code) params["errorCode"] = code;
+    if (result.findings && result.findings.length > 0)
+      params["findings"] = JSON.stringify(result.findings);
+    const inspector = result.inspector as
+      { summary?: InspectorSummary } | undefined;
+    if (inspector?.summary)
+      params["inspector"] = JSON.stringify(inspector.summary);
+    return params;
   }
 
   function redirectWithParams(
