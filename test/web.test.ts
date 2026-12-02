@@ -259,8 +259,18 @@ describe("Web UI", () => {
     const missing = await httpGet(xmlApiHref);
     expect(missing.status).toBe(404);
     expect(missing.body).toContain(
-      "implements the ETSI TS 119 602 JSON binding",
+      "This profile requires the TS 119 602 JSON binding",
     );
+    expect(missing.body).not.toContain("also permits an XML binding");
+
+    /* The wallet profile requires the JSON binding: its page must not claim
+       that the standard permits XML for this list. */
+    const versionPage = await httpGet(`/lists/${key}/versions/${sequence}`);
+    expect(versionPage.status).toBe(200);
+    expect(versionPage.body).toContain(
+      "This profile requires the TS 119 602 JSON binding",
+    );
+    expect(versionPage.body).not.toContain("also permits an XML binding");
 
     writeFileSync(
       store.loteXmlPath(key, sequence!),

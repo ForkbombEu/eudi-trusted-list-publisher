@@ -6,6 +6,7 @@ import {
   type InspectorEvaluation,
 } from "../../core/inspector/inspector.js";
 import { parseFixtureMetadata } from "../../core/defects/fixture-metadata.js";
+import type { ProfileFamily } from "../../core/profiles/registry.js";
 import { stageLabel } from "./broken-list.js";
 import { panelHead } from "./layout.js";
 import type { TrustedListDownload } from "./trusted-list-page.js";
@@ -242,15 +243,34 @@ export function jsonVersionDownloads(
   ];
 }
 
+/**
+ * What a TS 119 602 profile permits, stated separately from this publisher's
+ * choice. Annexes D, E, F, G and I require the JSON binding; only Annex H also
+ * permits an XML binding, signed with XAdES. A missing family means the stored
+ * manifest did not name a known profile.
+ */
+function bindingSentence(family: ProfileFamily | undefined): string {
+  if (family === "pub-eaa-providers") {
+    return "The Pub-EAA profile (Annex H) also permits an XML binding signed with XAdES, but this publisher implements the JSON binding with Compact JAdES and produces no XML rendition.";
+  }
+  if (family !== undefined) {
+    return "This profile requires the TS 119 602 JSON binding, and this publisher implements it with Compact JAdES; no XML rendition is produced.";
+  }
+  return "This publisher implements the TS 119 602 JSON binding with Compact JAdES for every profile and produces no XML rendition; only the Pub-EAA profile (Annex H) also permits an XML binding.";
+}
+
 /** What the TS 119 602 downloads are, so nobody mistakes decoded JSON for the
- * signed publication or expects a Pub-EAA XML artifact. */
-export const JSON_DOWNLOADS_NOTE = `<p>The JSON download is the decoded, unsigned
-LoTE. The Compact JAdES download is the signed publication and the artifact to
-use for signature validation: its nonempty payload is that JSON. This publisher
-implements the TS 119 602 JSON binding with Compact JAdES for all six families;
-the standard also permits XML bindings, but no Pub-EAA XML rendition is produced
-here. The XML/XAdES artifacts this publisher serves are its TS 119 612 Trusted
-Lists.</p>`;
+ * signed publication or expects an XML artifact from a profile that has none. */
+export function jsonDownloadsNote(family: ProfileFamily | undefined): string {
+  return `<p>The JSON download is the decoded, unsigned LoTE. The Compact JAdES download is the signed publication and the artifact to use for signature validation: its nonempty payload is that JSON. ${bindingSentence(family)} The XML/XAdES artifacts this publisher serves are its TS 119 612 Trusted Lists.</p>`;
+}
+
+/** The XML-rendition 404 for a TS 119 602 version, worded for its profile. */
+export function xmlRenditionMissingMessage(
+  family: ProfileFamily | undefined,
+): string {
+  return `No XML rendition is published for this version. ${bindingSentence(family)} The decoded LoTE is served at /lote and the signed Compact JAdES at /signature, which is the artifact for signature validation. TS 119 612 Trusted Lists are served as XML at /trusted-list.xml.`;
+}
 
 function escapeHtml(s: string): string {
   return s

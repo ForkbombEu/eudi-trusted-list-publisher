@@ -8,9 +8,10 @@ info:
     Registers (Annex I). A version's `lote.json` is the decoded LoTE document;
     its `lote.jades` is the signed Compact JAdES whose payload is that JSON.
     Validate signatures against the `.jades` artifact. This publisher implements
-    the TS 119 602 JSON binding; the standard also permits XML bindings, but no
-    Pub-EAA XML rendition is produced here. Reading is public; Trusted List
-    creation requires the administrator token.
+    the TS 119 602 JSON binding with Compact JAdES for every profile, Annex H
+    included, and produces no XML rendition. Annexes D, E, F, G and I require
+    that JSON binding; Annex H also permits an XML binding signed with XAdES.
+    Reading is public; Trusted List creation requires the administrator token.
   version: "0.1.0"
   contact:
     name: Credimi
@@ -297,11 +298,13 @@ paths:
     get:
       summary: Open the XML rendition of a TS 119 602 version, when one exists
       description: >-
-        TS 119 602 permits an XML binding, and a stored JSON list may have an
-        XML rendition placed beside its artifacts; this publisher implements only
-        the JSON binding and does not produce one, so it normally returns 404.
-        This is not the TS 119 612 route: an XML Trusted List is served at
-        trusted-list.xml. Add download=1 to save it instead of opening it.
+        Only the Pub-EAA profile (Annex H) permits an XML binding, and a stored
+        JSON Pub-EAA list may have an XML rendition placed beside its artifacts;
+        other TS 119 602 profiles require the JSON binding. This publisher
+        publishes no XML rendition for any TS 119 602 profile, so this normally
+        returns 404. This is not the TS 119 612 route: an XML Trusted List is
+        served at trusted-list.xml. Add download=1 to save it instead of
+        opening it.
       operationId: getLoteXml
       parameters:
         - name: listKey

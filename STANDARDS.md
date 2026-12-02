@@ -17,10 +17,14 @@ describes TS 119 602 and nothing else; `src/core/tsl612/registry.ts` describes
 TS 119 612. One format-aware catalogue names both, so a page states which
 standard and which artifact format a list uses rather than inferring it.
 
-TS 119 602 defines both JSON and XML bindings. This project implements the
-JSON binding with Compact JAdES for all six profiles, Annex H included, and
-does not produce an XML binding for any of them. The XML/XAdES artifacts below
-belong to TS 119 612; they are not a Pub-EAA XML rendition.
+TS 119 602 defines JSON and XML bindings in its data model, but the profile
+annexes constrain them. Annexes D, E, F, G and I require the scheme-explicit
+JSON binding and a Compact JAdES Baseline B signature. Annex H (Pub-EAA)
+permits either that JSON binding or a scheme-explicit XML binding signed with
+an enveloped XAdES Baseline B signature. This project implements the JSON
+binding with Compact JAdES for all six profiles, Annex H included, and does not
+produce an XML binding for any of them. The XML/XAdES artifacts below belong to
+TS 119 612; they are not a Pub-EAA XML rendition.
 
 ### Normative definitions
 

@@ -27,8 +27,10 @@ import {
 } from "../core/authoring/index.js";
 import {
   isEnabledProfileFamily,
+  profileForLoTEType,
   PROFILE_REGISTRY,
   type EnabledProfileFamily,
+  type ProfileFamily,
 } from "../core/profiles/registry.js";
 import {
   certificateGuideHtml,
@@ -52,9 +54,10 @@ import {
 import {
   inspectorPanelHtml,
   fixturePanelHtml,
+  jsonDownloadsNote,
   jsonVersionDownloads,
-  JSON_DOWNLOADS_NOTE,
   parseInspectorEvaluation,
+  xmlRenditionMissingMessage,
 } from "./views/inspector-panel.js";
 import {
   inspectorStatusLabel,
@@ -1108,7 +1111,7 @@ export function createWebServer(config: ServerConfig) {
         void apiCreateXmlTrustedList(req, res, url, requestId);
         return;
       }
-      handleApi(req, res, url, requestId);
+      void handleApi(req, res, url, requestId);
       return;
     }
 
@@ -1784,6 +1787,7 @@ ${pageSection(
         send404(res, `Version ${sequence} not found`);
         return;
       }
+      const family = profileForLoTEType(manifest.loteType)?.family;
       const fixtureMetadata = s.readFixtureMetadata(listKey, sequence);
       const defectIds = defectIdsFromFixture(fixtureMetadata);
       const loteData = await s.loadVersionBytes(listKey, sequence, "lote");
@@ -1890,7 +1894,7 @@ ${pageSection(
 <tr><th>SHA-256</th><td><code>${escapeHtml(manifest.signingCertificateSha256)}</code></td></tr>
 </table>`,
             downloads,
-            downloadsNote: JSON_DOWNLOADS_NOTE,
+            downloadsNote: jsonDownloadsNote(family),
             hashes: `<table class="kv-table">
 <tr><th>Compact JAdES SHA-256</th><td><code>${escapeHtml(manifest.compactJadesSha256)}</code></td></tr>
 <tr><th>LoTE JSON SHA-256</th><td><code>${escapeHtml(manifest.loteJsonSha256)}</code></td></tr>
@@ -2156,12 +2160,12 @@ ${pageSection(
    * answer is 404 saying so rather than an empty document; the Catalogue only
    * links this when the file is actually there.
    */
-  function apiVersionXml(
+  async function apiVersionXml(
     res: ServerResponse,
     listKey: string,
     sequence: number,
     download: boolean,
-  ): void {
+  ): Promise<void> {
     let stored: string | null = null;
     try {
       stored = store.readLoteXml(listKey, sequence);
@@ -2169,10 +2173,18 @@ ${pageSection(
       stored = null;
     }
     if (stored === null) {
+      let family: ProfileFamily | undefined;
+      try {
+        const manifest = await store.loadManifest(listKey, sequence);
+        family = manifest
+          ? profileForLoTEType(manifest.loteType)?.family
+          : undefined;
+      } catch {
+        family = undefined;
+      }
       sendJson(res, 404, {
         error: "not_found",
-        message:
-          "No XML rendition is published for this version. This publisher implements the ETSI TS 119 602 JSON binding: the decoded LoTE is served at /lote and the signed Compact JAdES at /signature, which is the artifact for signature validation. The standard also permits XML bindings, but none is produced here. TS 119 612 Trusted Lists are served as XML at /trusted-list.xml.",
+        message: xmlRenditionMissingMessage(family),
       });
       return;
     }
@@ -2190,12 +2202,12 @@ ${pageSection(
     );
   }
 
-  function handleApi(
+  async function handleApi(
     req: IncomingMessage,
     res: ServerResponse,
     url: URL,
     requestId: string,
-  ): void {
+  ): Promise<void> {
     const path = url.pathname;
     try {
       if (path === "/api/v1/lists") {
@@ -2250,7 +2262,7 @@ ${pageSection(
         /^\/api\/v1\/lists\/([a-z0-9_.@()-]+)\/versions\/(\d+)\/xml$/,
       );
       if (xmlMatch) {
-        apiVersionXml(
+        await apiVersionXml(
           res,
           xmlMatch[1]!,
           parseInt(xmlMatch[2]!, 10),

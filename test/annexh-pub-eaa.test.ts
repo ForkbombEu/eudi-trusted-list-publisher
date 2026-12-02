@@ -3,6 +3,8 @@ import { readFileSync, mkdirSync, rmSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomBytes, X509Certificate } from "node:crypto";
+import { get as httpGetRaw, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { compileForProfile } from "../src/core/compile/compile.js";
 import { validateEtsiStruct } from "../src/core/validate/validate.js";
 import {
@@ -47,6 +49,7 @@ import {
 } from "../src/core/model/x509-ski.js";
 import { pubEaaProviderFormHtml } from "../src/web/views/onboarding.js";
 import { adminApplicationDetailHtml } from "../src/web/views/admin.js";
+import { createWebServer } from "../src/web/server.js";
 import type { LoTEDocument } from "../src/core/model/types.js";
 
 const FAMILY = "pub-eaa-providers";
@@ -1148,6 +1151,73 @@ const WE_BUILD_EVALUATION_PATH = resolve(
   "HITL",
   "WP4-LoTE_evaluation.json",
 );
+
+describe("Annex H XML binding wording", () => {
+  function httpGet(url: string): Promise<{ status: number; body: string }> {
+    const { promise, resolve, reject } = Promise.withResolvers<{
+      status: number;
+      body: string;
+    }>();
+    httpGetRaw(new URL(url), (response) => {
+      let body = "";
+      response.on("data", (chunk: Buffer) => (body += chunk.toString()));
+      response.on("end", () =>
+        resolve({ status: response.statusCode ?? 0, body }),
+      );
+    }).on("error", reject);
+    return promise;
+  }
+
+  it("tells an Annex H version page and its XML 404 that XML is permitted", async () => {
+    const root = tmpDir();
+    let server: Server | null = null;
+    try {
+      const publicationStore = new PublicationStore({
+        publicationDir: join(root, "publications"),
+      });
+      const service = new ApplicationService(
+        new AuthoringStore({ authoringDir: join(root, "authoring") }),
+        publicationStore,
+        signingConfig("eu_test"),
+        null,
+        stubInspector("pub_eaa_providers"),
+      );
+      const app = service.createApp("eu_test", applicantData(), FAMILY);
+      expect(service.approve(app.id).success).toBe(true);
+      const published = await service.publishApplication(app.id);
+      expect(published.success).toBe(true);
+
+      server = createWebServer({
+        publicationDir: join(root, "publications"),
+      });
+      const listening = Promise.withResolvers<void>();
+      server.listen(0, "127.0.0.1", () => listening.resolve());
+      await listening.promise;
+      const address = server.address() as AddressInfo;
+      const base = `http://127.0.0.1:${address.port}`;
+
+      const page = await httpGet(`${base}/lists/eu_test/versions/1`);
+      expect(page.status).toBe(200);
+      expect(page.body).toContain(
+        "also permits an XML binding signed with XAdES",
+      );
+
+      const missing = await httpGet(
+        `${base}/api/v1/lists/eu_test/versions/1/xml`,
+      );
+      expect(missing.status).toBe(404);
+      expect(missing.body).toContain(
+        "also permits an XML binding signed with XAdES",
+      );
+    } finally {
+      const closed = Promise.withResolvers<void>();
+      if (!server) closed.resolve();
+      else server.close(() => closed.resolve());
+      await closed.promise;
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 // ============================================================
 // 10. WE BUILD evaluation as a negative fixture

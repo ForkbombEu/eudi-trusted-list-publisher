@@ -1611,11 +1611,12 @@ states the incomplete evidence, so no local failure is never mistaken for
 conformance. Unavailable never renders as conformance: the level reads "not
 evaluated" and the card says why.
 
-Downloads on a TS 119 602 version page are link cards — JSON, Compact JAdES,
-Inspector report, publication manifest. The wording states which artifact is
-which and which standard this list belongs to, so a reader never expects XML
-from a JSON list; the TS 119 612 version pages offer XML, its SHA-256 digest,
-the Inspector report and the manifest in the same shape.
+Downloads on a TS 119 602 version page are link cards — Decoded JSON, Signed
+Compact JAdES, Inspector report, publication manifest. The wording states
+which artifact is which and which standard this list belongs to, so a reader
+never expects an XML rendition from a JSON publication; the TS 119 612 version
+pages offer XML, its SHA-256 digest, the Inspector report and the manifest in
+the same shape.
 
 The Create Trusted List form reuses the onboarding form shell. The broken-list
 options are live checkboxes: selecting one publishes an intentionally broken test

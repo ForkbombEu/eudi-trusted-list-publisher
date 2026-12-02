@@ -39,11 +39,14 @@ endpoint. The `lote.json` download is the decoded LoTE JSON: it is the document
 the signature covers, but it is unsigned on its own, so signature validation
 must use the Compact JAdES artifact.
 
-TS 119 602 defines both JSON and XML bindings, so the standard permits an XML
-representation of these profiles, Annex H included. **This publisher implements
-only the JSON binding with Compact JAdES for TS 119 602** and produces no
-Pub-EAA XML rendition. The XML/XAdES artifacts it publishes are the separate
-TS 119 612 Trusted Lists.
+TS 119 602 defines JSON and XML bindings in its general data model, but its
+profile annexes constrain them. Annexes D, E, F, G and I require the
+scheme-explicit JSON binding and a Compact JAdES Baseline B signature. Annex H
+(Pub-EAA) permits either that JSON binding or an XML binding signed with an
+enveloped XAdES Baseline B signature. **This publisher publishes every
+TS 119 602 profile as JSON with Compact JAdES, Annex H included**, and produces
+no XML rendition for any of them. The XML/XAdES artifacts it publishes are the
+separate TS 119 612 Trusted Lists.
 
 EAA and QEAA are TS 119 612 _service profiles_, not lists of their own: one XML
 Trusted List may accept EAA services, QEAA services, or both. Pub-EAA (Annex H)
