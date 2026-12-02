@@ -16,7 +16,12 @@ import { resolve, join, normalize, sep, dirname } from "node:path";
 import { X509Certificate } from "node:crypto";
 import type { Manifest, PublicationResult } from "./manifest.js";
 import { verify as verifyJades } from "../verification/verification.js";
+import { verifyPilotLote } from "../verification/pilot-verification.js";
 import { validateEtsiStruct } from "../validate/validate.js";
+import {
+  APTITUDE_LOTE_MEDIA_TYPE,
+  APTITUDE_PILOT_PROFILE,
+} from "../profiles/aptitude-pr135-1941b7f.js";
 
 export interface StoreConfig {
   publicationDir: string;
@@ -205,6 +210,8 @@ const MANIFEST_KEYS: Array<keyof Manifest> = [
   "signatureValid",
   "etsiSchemaValid",
   "signerTrustStatus",
+  "publicationProfile",
+  "mediaType",
 ];
 
 function validateManifestComplete(
@@ -257,6 +264,13 @@ function validateManifestComplete(
   if (m.signatureValid !== true) return null;
   if (m.etsiSchemaValid !== true) return null;
   if (m.signerTrustStatus !== "not_evaluated") return null;
+  if (m.publicationProfile !== undefined) {
+    if (m.publicationProfile !== APTITUDE_PILOT_PROFILE) return null;
+    if (m.mediaType !== APTITUDE_LOTE_MEDIA_TYPE) return null;
+  } else if (m.mediaType !== undefined) {
+    /* A strict ETSI manifest never writes these keys. */
+    return null;
+  }
   return m as unknown as Manifest;
 }
 
@@ -285,12 +299,14 @@ export async function loadVersionArtifacts(
   const jadesPath = resolve(verDir, "lote.jades");
   const jsonPath = resolve(verDir, "lote.json");
   const maniPath = resolve(verDir, "manifest.json");
+  const signerCertPath = resolve(verDir, "signer-certificate.pem");
 
   try {
     rejectSymlinksInPath(fs, baseDir, verDir);
     rejectSymlinksInPath(fs, baseDir, jadesPath);
     rejectSymlinksInPath(fs, baseDir, jsonPath);
     rejectSymlinksInPath(fs, baseDir, maniPath);
+    rejectSymlinksInPath(fs, baseDir, signerCertPath);
   } catch {
     return { artifacts: null, diagnostic: "symlink rejected in version path" };
   }
@@ -320,7 +336,14 @@ export async function loadVersionArtifacts(
   if (!storedManifest)
     return { artifacts: null, diagnostic: "manifest validation failed" };
 
-  // Extract x5c from JAdES header — mandatory for authentication
+  /*
+    Authenticate the stored artifact. A strict version binds its certificate by
+    x5c. A pilot version binds it by x5t#S256 against the public signer
+    certificate stored beside the artifacts; that certificate must match the
+    manifest's recorded SHA-256 and the header thumbprint.
+  */
+  const pilotProfile =
+    storedManifest.publicationProfile === APTITUDE_PILOT_PROFILE;
   let embeddedCertPem: string | null = null;
   try {
     const parts = jadesContent.split(".");
@@ -336,26 +359,73 @@ export async function loadVersionArtifacts(
     } catch {
       return { artifacts: null, diagnostic: "malformed protected header" };
     }
-    if (
-      typeof header !== "object" ||
-      header === null ||
-      !Array.isArray((header as Record<string, unknown>)["x5c"]) ||
-      ((header as Record<string, unknown>)["x5c"] as unknown[]).length === 0
-    ) {
-      return {
-        artifacts: null,
-        diagnostic:
-          "Compact JAdES header is missing a valid x5c certificate chain",
-      };
-    }
-    embeddedCertPem = extractCertFromX5c(
-      (header as Record<string, unknown>)["x5c"],
-    );
-    if (!embeddedCertPem) {
-      return {
-        artifacts: null,
-        diagnostic: "x5c contains an unusable leaf certificate",
-      };
+    if (typeof header !== "object" || header === null || Array.isArray(header))
+      return { artifacts: null, diagnostic: "malformed protected header" };
+
+    if (pilotProfile) {
+      if ("x5c" in header)
+        return {
+          artifacts: null,
+          diagnostic: "pilot Compact JWS header must not carry x5c",
+        };
+      const thumbprint = "x5t#S256" in header ? header["x5t#S256"] : undefined;
+      if (typeof thumbprint !== "string")
+        return {
+          artifacts: null,
+          diagnostic: "pilot Compact JWS header is missing x5t#S256",
+        };
+      const signerCertificate = readFileBounded(fs, signerCertPath, maxBytes);
+      if (signerCertificate === null)
+        return {
+          artifacts: null,
+          diagnostic: "pilot signer certificate is missing or unreadable",
+        };
+      let certificate: X509Certificate;
+      try {
+        certificate = new X509Certificate(signerCertificate);
+      } catch {
+        return {
+          artifacts: null,
+          diagnostic:
+            "pilot signer certificate is not a valid X.509 certificate",
+        };
+      }
+      const derived = createHash("sha256")
+        .update(certificate.raw)
+        .digest("base64url");
+      if (derived !== thumbprint)
+        return {
+          artifacts: null,
+          diagnostic: "pilot signer certificate does not match x5t#S256",
+        };
+      const fingerprint = createHash("sha256")
+        .update(certificate.raw)
+        .digest("hex");
+      if (fingerprint !== storedManifest.signingCertificateSha256)
+        return {
+          artifacts: null,
+          diagnostic: "pilot signer certificate does not match the manifest",
+        };
+      embeddedCertPem = signerCertificate;
+    } else {
+      if (
+        !("x5c" in header) ||
+        !Array.isArray(header.x5c) ||
+        header.x5c.length === 0
+      ) {
+        return {
+          artifacts: null,
+          diagnostic:
+            "Compact JAdES header is missing a valid x5c certificate chain",
+        };
+      }
+      embeddedCertPem = extractCertFromX5c(header.x5c);
+      if (!embeddedCertPem) {
+        return {
+          artifacts: null,
+          diagnostic: "x5c contains an unusable leaf certificate",
+        };
+      }
     }
   } catch {
     return { artifacts: null, diagnostic: "malformed protected header" };
@@ -392,8 +462,28 @@ export async function loadVersionArtifacts(
     };
   }
 
-  // Cryptographically verify the JAdES — mandatory, must have x5c by now
-  {
+  if (embeddedCertPem === null)
+    return {
+      artifacts: null,
+      diagnostic: "no usable signer certificate for the stored artifact",
+    };
+
+  // Cryptographically verify the stored signature.
+  if (pilotProfile) {
+    const pilot = await verifyPilotLote({
+      compactJws: jadesContent,
+      signerCertificatesPem: [embeddedCertPem],
+      clock: storedManifest.publicationTimestamp
+        ? new Date(storedManifest.publicationTimestamp)
+        : undefined,
+    });
+    if (!pilot.valid || !pilot.payload) {
+      return {
+        artifacts: null,
+        diagnostic: `pilot JWS signature verification failed: ${pilot.findings.map((finding) => finding.message).join("; ")}`,
+      };
+    }
+  } else {
     const verifyResult = await verifyJades({
       compactJws: jadesContent,
       certificatePem: embeddedCertPem,
@@ -411,7 +501,10 @@ export async function loadVersionArtifacts(
 
   // Validate signed payload against ETSI schema
   if (signedDocument && typeof signedDocument === "object") {
-    const etsiResult = await validateEtsiStruct(signedDocument);
+    const etsiResult = await validateEtsiStruct(
+      signedDocument,
+      pilotProfile ? { strictProfileOverlays: false } : {},
+    );
     if (!etsiResult.valid) {
       return {
         artifacts: null,
@@ -756,7 +849,10 @@ export class PublicationStore {
         m.sequenceNumber === result.manifest.sequenceNumber &&
         m.schemeOperatorName === result.manifest.schemeOperatorName &&
         m.territory === result.manifest.territory &&
-        m.signingCertificateSha256 === result.manifest.signingCertificateSha256
+        m.signingCertificateSha256 ===
+          result.manifest.signingCertificateSha256 &&
+        m.publicationProfile === result.manifest.publicationProfile &&
+        m.mediaType === result.manifest.mediaType
       ) {
         return {};
       }
@@ -790,6 +886,17 @@ export class PublicationStore {
       this.fs.writeFileSync(stageJades, compactJws, { encoding: "utf-8" });
       this.fs.writeFileSync(stageJson, loteJson, { encoding: "utf-8" });
       this.fs.writeFileSync(stageMani, manifestJson, { encoding: "utf-8" });
+      if (result.manifest.publicationProfile === APTITUDE_PILOT_PROFILE) {
+        if (!result.signerCertificatePem)
+          throw new Error(
+            "A pilot publication requires the signer certificate to be stored for read-back verification.",
+          );
+        this.fs.writeFileSync(
+          join(stageDir, "signer-certificate.pem"),
+          result.signerCertificatePem,
+          { encoding: "utf-8" },
+        );
+      }
 
       const writtenJades = this.fs.readFileSync(stageJades, "utf-8");
       const writtenJson = this.fs.readFileSync(stageJson, "utf-8");

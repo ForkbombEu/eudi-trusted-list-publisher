@@ -1164,3 +1164,30 @@ Inspector client at all. Explicit live smoke tests are separate and require
 both `TLP_ALLOW_LIVE_NETWORK=1` and the external host in
 `TLP_ALLOWED_NETWORK_HOSTS` (comma separated); the guard fails closed, so the
 flag alone permits nothing.
+
+## OPTIONAL: Aptitude pilot profile boundary
+
+`PublicationProfileId` is versioned and explicit: `etsi-ts119602-v1.1.1`
+(default) or `aptitude-pr135-1941b7f` (pinned OPEN DRAFT PR #135 at
+`1941b7f`, reviewed 2026-12-02). Profile identity is separate from the entity
+family, so the same EU LoTEType URI can appear under strict ETSI or the pilot.
+An absent `publicationProfile` in a signing-config entry or manifest means
+strict ETSI; existing configuration and manifest bytes are unchanged.
+
+The pilot registry (`src/core/profiles/aptitude-pr135-1941b7f.ts`) defines the
+seven JSON LoTE types: PID, Wallet, WRPAC, WRPRC, PuB-EAA and Registrars on
+their EU LoTEType URIs, plus the APTITUDE EAA type. There is no eighth QEAA
+JSON type. The pilot WRPRC status-determination URI is the corrected
+`WRPRCProvidersList` value; the strict registry keeps the standard's printed
+literal.
+
+Pilot signing binds the certificate by `x5t#S256` only. Publication verifies
+the protected header, selects exactly one certificate from the supplied
+type-specific OJA set, verifies the ES256 signature, checks the signer is
+currently valid and has `C=EU` with `O` in `SchemeOperatorName`, and runs the
+pilot preflight before any store, index or sequence mutation. Pilot preflight
+findings are blocking; strict Annex findings are informational deviations.
+`application/jwt` is read from manifest metadata, not from a file extension.
+Pilot public version routes are current-only; the internal store still retains
+every version for audit. OJA output is public-certificate-only, unsigned and
+not independently authenticated. No live Aptitude endpoint is contacted.

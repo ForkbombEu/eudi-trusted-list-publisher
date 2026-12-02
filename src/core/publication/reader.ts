@@ -22,6 +22,7 @@ import {
 } from "./tsl-store.js";
 import type { TrustedListManifest } from "./tsl-manifest.js";
 import type { ListStandard } from "../authoring/list-family-catalogue.js";
+import type { PublicationProfileId } from "../profiles/aptitude-pr135-1941b7f.js";
 
 export type PublicationFormat = "json" | "xml";
 
@@ -35,6 +36,9 @@ export interface VersionSummary {
   readonly signatureValid: boolean;
   readonly schemaValid: boolean;
   readonly signerTrustStatus: "not_evaluated";
+  /** The explicit publication profile; absent means strict ETSI. */
+  readonly publicationProfile?: PublicationProfileId;
+  readonly mediaType?: string;
 }
 
 export interface ListSummary {
@@ -49,6 +53,8 @@ export interface ListSummary {
   readonly allowedServiceProfiles?: readonly string[];
   readonly schemeOperatorName?: string;
   readonly territory?: string;
+  readonly publicationProfile?: PublicationProfileId;
+  readonly mediaType?: string;
 }
 
 export interface XmlVersionDetail {
@@ -173,11 +179,19 @@ export class PublicationReader {
       format: "json",
       standard: "TS 119 602",
       latestSequence: latest.sequenceNumber,
-      versionCount: index.versions.length,
+      /* The pilot publishes only its current version publicly. */
+      versionCount:
+        manifest?.publicationProfile === undefined ? index.versions.length : 1,
       ...(manifest
         ? {
             schemeOperatorName: manifest.schemeOperatorName,
             territory: manifest.territory,
+            ...(manifest.publicationProfile !== undefined
+              ? {
+                  publicationProfile: manifest.publicationProfile,
+                  mediaType: manifest.mediaType,
+                }
+              : {}),
           }
         : {}),
     };
@@ -209,7 +223,16 @@ export class PublicationReader {
     }
     const index = await this.json.loadIndex(listKey);
     if (!index) return [];
-    return index.versions.map((version) => ({
+    const latest = index.versions[index.versions.length - 1];
+    const latestManifest =
+      latest === undefined
+        ? null
+        : await this.json.loadManifest(listKey, latest.sequenceNumber);
+    const publicVersions =
+      latestManifest?.publicationProfile !== undefined
+        ? [latest!]
+        : index.versions;
+    return publicVersions.map((version) => ({
       sequenceNumber: version.sequenceNumber,
       format: "json" as const,
       standard: "TS 119 602" as const,
@@ -221,6 +244,12 @@ export class PublicationReader {
       /* The index records it as a string; the store only ever writes the one
          value, and a manifest stating anything else is rejected on load. */
       signerTrustStatus: "not_evaluated" as const,
+      ...(latestManifest?.publicationProfile !== undefined
+        ? {
+            publicationProfile: latestManifest.publicationProfile,
+            mediaType: latestManifest.mediaType,
+          }
+        : {}),
     }));
   }
 

@@ -30,6 +30,12 @@ import {
   DEFAULT_INSPECTOR_BASE_URL,
   InspectorClient,
 } from "../core/inspector/inspector.js";
+import {
+  DEFAULT_PUBLICATION_PROFILE,
+  getPilotProfile,
+  parsePublicationProfileId,
+  type PilotProfileFamily,
+} from "../core/profiles/aptitude-pr135-1941b7f.js";
 import { parseInspectorGatePolicy } from "../core/inspector/publication-gate.js";
 import {
   auditCertificateRoles,
@@ -82,6 +88,10 @@ function writeOutput(
     stdout.write(data);
     if (!data.endsWith("\n")) stdout.write("\n");
   }
+}
+
+function collectOption(value: string, previous: string[]): string[] {
+  return [...previous, value];
 }
 
 function exitWithDiagnostic(
@@ -204,8 +214,21 @@ program
     "Output format: compact (default) or detached",
     "compact",
   )
+  .option(
+    "--publication-profile <id>",
+    "Publication profile: etsi-ts119602-v1.1.1 (default) or aptitude-pr135-1941b7f",
+    process.env["TLP_PUBLICATION_PROFILE"] ?? DEFAULT_PUBLICATION_PROFILE,
+  )
   .action(async (options) => {
     try {
+      const publicationProfile = parsePublicationProfileId(
+        String(options.publicationProfile),
+      );
+      if (publicationProfile === undefined)
+        exitWithDiagnostic(1, {
+          status: "error",
+          message: "Unknown publication profile.",
+        });
       const document = readJsonFile(options.input) as LoTEDocument;
 
       let keyPem: string;
@@ -235,7 +258,12 @@ program
       }
 
       const key = await importSigningKey(keyPem);
-      const signed = await sign({ document, key, certificatePem: certPem });
+      const signed = await sign({
+        document,
+        key,
+        certificatePem: certPem,
+        profile: publicationProfile,
+      });
 
       let output: string;
       if (options.format === "detached") {
@@ -346,6 +374,25 @@ program
     "When the gate is on, whether an incomplete assessment blocks: allow | block",
     process.env["TLP_INSPECTOR_GATE_INCOMPLETE"] ?? "allow",
   )
+  .option(
+    "--publication-profile <id>",
+    "Publication profile: etsi-ts119602-v1.1.1 (default) or aptitude-pr135-1941b7f",
+    process.env["TLP_PUBLICATION_PROFILE"] ?? DEFAULT_PUBLICATION_PROFILE,
+  )
+  .option(
+    "--pilot-family <family>",
+    "APTITUDE pilot LoTE type: pid-providers | wallet-providers | wrpac-providers | wrprc-providers | pub-eaa-providers | registrars | aptitude-eaa-providers",
+  )
+  .option(
+    "--pilot-signer-cert <path>",
+    "A public certificate in the type-specific OJA signer set (repeatable)",
+    collectOption,
+    [] as string[],
+  )
+  .option(
+    "--oja-publication-uri <uri>",
+    "Configured OJA publication URI for this pilot type",
+  )
   .action(async (options) => {
     let inspectorGate;
     try {
@@ -366,10 +413,46 @@ program
       const content = readFileSync(options.input, "utf-8").trim();
       const certPem = readFileSync(options.certFile, "utf-8");
       const inspectorUrl = String(options.inspectorUrl ?? "").trim();
+      const publicationProfile = parsePublicationProfileId(
+        String(options.publicationProfile),
+      );
+      if (publicationProfile === undefined)
+        exitWithDiagnostic(1, {
+          status: "error",
+          message: "Unknown publication profile.",
+        });
+      let pilotFamily: PilotProfileFamily | undefined;
+      const pilotFamilyOption = String(options.pilotFamily ?? "").trim();
+      if (pilotFamilyOption !== "") {
+        getPilotProfile(pilotFamilyOption);
+        pilotFamily = pilotFamilyOption as PilotProfileFamily;
+      }
+      const pilotSignerCertificates: string[] = (
+        options.pilotSignerCert as string[]
+      ).map((path) => readFileSync(path, "utf-8"));
+      if (
+        publicationProfile !== DEFAULT_PUBLICATION_PROFILE &&
+        pilotSignerCertificates.length === 0
+      )
+        exitWithDiagnostic(1, {
+          status: "error",
+          message:
+            "An Aptitude pilot publication requires at least one --pilot-signer-cert from the type-specific OJA set.",
+        });
 
       const result = await publishSignedLote({
         compactJws: content,
         certificatePem: certPem,
+        ...(publicationProfile !== DEFAULT_PUBLICATION_PROFILE
+          ? { publicationProfile }
+          : {}),
+        ...(pilotFamily !== undefined ? { pilotFamily } : {}),
+        ...(pilotSignerCertificates.length > 0
+          ? { pilotSignerCertificates }
+          : {}),
+        ...(options.ojaPublicationUri
+          ? { ojaPublicationUri: String(options.ojaPublicationUri) }
+          : {}),
         publicationStore: new PublicationStore({
           publicationDir: options.publicationDir,
         }),
@@ -400,7 +483,9 @@ program
         compactJadesSha256: published.manifest.compactJadesSha256,
         signingCertificateSha256: published.manifest.signingCertificateSha256,
         inspectorStatus: result.inspector.summary.status,
+        publicationProfile: result.publicationProfile,
         localPreflight: result.preflight,
+        strictDeviations: result.strictDeviations,
         ...(result.indexWarning ? { indexWarning: result.indexWarning } : {}),
         ...(result.warning ? { warning: result.warning } : {}),
       };

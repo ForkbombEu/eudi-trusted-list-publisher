@@ -1131,3 +1131,36 @@ worse than a visible gap:
 - Nothing at all for `invalid_tsl_namespace`, which the Inspector classifies as
   `xml_lotl_like` and does not assess against TS 119 612. Recorded as
   `unavailable`.
+
+## OPTIONAL: APTITUDE PR #135 pilot status and deviations
+
+Source: APTITUDE Consortium `wp2-trust-specifications` PR #135, head
+`1941b7f7bae424ca99fb7365ab771ef8eff367f7`, re-checked 2026-12-02. State:
+**OPEN DRAFT**, not merged, not a released standard, and not proof of a deployed
+Aptitude service. The Publisher's strict behaviour remains ETSI TS 119 602
+V1.1.1 Annexes D-I; the pilot is an explicitly selected overlay.
+
+Pilot type URIs reuse the EU LoTEType values for PID, Wallet, WRPAC, WRPRC,
+PuB-EAA and Registrars, and add the APTITUDE EAA type
+`http://aptitude-consortium.github.io/LoTEType/EAAProvidersList`. The pilot
+StatusDeterminationApproach for WRPRC is
+`http://uri.etsi.org/19602/WRPRCProvidersList/StatusDetn/EU`; the strict profile
+keeps the standard's printed `WRPRCrovidersList` literal. QEAA has no JSON LoTE
+here and keeps its TS 119 612 XML TL/LOTL route with technical/authority scope
+labels.
+
+Declared deviations from the strict Annex profiles, retained rather than waived:
+the pilot omits the self-pointer and DistributionPoints, requires exactly one
+OJA SchemeInformationURI, publishes only the current version publicly, and uses
+`application/jwt` with an x5t#S256 binding instead of x5c/`application/jose`.
+The pilot also allows the ServiceUniqueIdentifier extension only for Wallet
+Providers, requires current trust-anchor certificates for every listed service,
+and keeps PuB-EAA status/history in the current list. A pilot-valid artifact is
+reported separately from strict ETSI findings; it is never described as a
+strict Annex pass.
+
+Limits of this implementation: no live Aptitude/OJA endpoint was contacted; the
+supplied OJA template is unsigned and not independently authenticated; Inspector
+prompt 10 external signer resolution is not implemented; a partner OJA URL and
+production certificate sets were not supplied. Matching the illustrative OJA
+certificate set does not authenticate the OJA or any institution.

@@ -847,3 +847,40 @@ at one moment.
 
 Users remain responsible for independent standards, security and legal review of
 anything they do with this software.
+
+## OPTIONAL: Aptitude pilot publication profile (OPEN DRAFT PR #135)
+
+This Publisher can additionally produce local, inspectable APTITUDE pilot
+candidates for the seven JSON LoTE types in the pinned OPEN DRAFT PR #135
+(`1941b7f7bae424ca99fb7365ab771ef8eff367f7`, reviewed 2026-12-02). It is
+opt-in: existing ETSI TS 119 602 publications, their x5c Compact JAdES bytes,
+`application/jose` media type, self-pointers and version archive are unchanged.
+Pilot mode is never inferred from a hostname, filename or a missing
+self-pointer.
+
+Selected profile: `aptitude-pr135-1941b7f`. Signing uses protected ES256,
+integer `iat` and `x5t#S256` of the signing certificate's DER encoding; x5c,
+kid, x5u and crit are prohibited. The artifact is served as `application/jwt`.
+The OJA is an unsigned bootstrap source of fixed locations and signer sets, so
+matching a certificate does not authenticate the OJA or the institution.
+
+Pilot lists publish only their current version publicly. Earlier versions stay
+in the internal immutable audit store but the public historical version routes
+answer 404. The pilot intentionally departs from the strict Annex D-I archive
+and self-pointer arrangements; the preflight reports those as informational
+"strict Annex deviation" findings and never as a strict Annex pass. There is no
+eighth QEAA JSON LoTE: QEAA remains the TS 119 612 XML TL/LOTL route.
+
+Generate local candidates (no deployment, no live Aptitude endpoint):
+
+```sh
+npx tsc -p tsconfig.json
+node scripts/generate-aptitude-pilot-artifacts.mjs
+```
+
+Locations come from `TLP_APTITUDE_PILOT_DIR`, `TLP_APTITUDE_OJA_PATH` and
+`TLP_APTITUDE_PILOT_REPORT` (defaults under `.local-signing/`). The generated
+OJA template is public-certificate-only and is not independently authenticated.
+Inspector prompt 10 (external signer resolution) is not implemented; a
+cross-tool check must verify the JWS with the supplied signer set and state the
+OJA bootstrap assumption explicitly.

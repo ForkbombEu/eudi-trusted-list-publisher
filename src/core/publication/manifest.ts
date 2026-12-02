@@ -1,11 +1,30 @@
 import { createHash, X509Certificate } from "node:crypto";
 import { verify as verifyJades } from "../verification/verification.js";
+import { verifyPilotLote } from "../verification/pilot-verification.js";
 import { validateEtsiStruct } from "../validate/validate.js";
 import type { LoTEDocument } from "../model/types.js";
+import {
+  APTITUDE_LOTE_MEDIA_TYPE,
+  APTITUDE_PILOT_PROFILE,
+  DEFAULT_PUBLICATION_PROFILE,
+  type PublicationProfileId,
+} from "../profiles/aptitude-pr135-1941b7f.js";
 
 export interface PublicationInput {
   compactJws: string;
   certificatePem: string;
+  /**
+   * Publication profile. Absent means the strict ETSI TS 119 602 profile; a
+   * pilot publication states its profile explicitly.
+   */
+  publicationProfile?: PublicationProfileId;
+  /**
+   * The type-specific OJA public signer set for a pilot publication. The
+   * signing certificate is selected from exactly this set by x5t#S256.
+   */
+  pilotSignerCertificates?: readonly string[];
+  /** The pilot LoTEType requested for this publication, when known. */
+  expectedLoTEType?: string;
   clock?: Date;
   /**
    * Publishes an artifact whose structure does not validate, recording the
@@ -48,6 +67,12 @@ export interface Manifest {
   signatureValid: boolean;
   etsiSchemaValid: boolean;
   signerTrustStatus: "not_evaluated";
+  /**
+   * Written only for a pilot publication, so every existing ETSI manifest
+   * stays byte-identical. A reader treats their absence as ETSI/application/jose.
+   */
+  publicationProfile?: PublicationProfileId;
+  mediaType?: string;
 }
 
 export interface PublicationResult {
@@ -55,6 +80,8 @@ export interface PublicationResult {
   sequenceNumber: number;
   manifest: Manifest;
   loteJson: string;
+  /** The selected signer certificate PEM; pilot publications only. */
+  signerCertificatePem?: string;
   /**
    * Structural findings that were recorded rather than fatal. Only populated
    * under `allowInvalidStructure`; empty for an ordinary publication, which
@@ -124,32 +151,63 @@ export async function publish(
   }
 
   const compactJadesSha256 = sha256(trimmed);
+  const profile = input.publicationProfile ?? DEFAULT_PUBLICATION_PROFILE;
+  let document: LoTEDocument;
+  let signerCertificatePem = input.certificatePem;
+  let pilotSignerCertificatePem: string | undefined;
 
-  const verifyResult = await verifyJades({
-    compactJws: trimmed,
-    certificatePem: input.certificatePem,
-    clock: input.clock,
-  });
+  if (profile === APTITUDE_PILOT_PROFILE) {
+    const pilot = await verifyPilotLote({
+      compactJws: trimmed,
+      signerCertificatesPem: input.pilotSignerCertificates ?? [
+        input.certificatePem,
+      ],
+      ...(input.clock !== undefined ? { clock: input.clock } : {}),
+      ...(input.expectedLoTEType !== undefined
+        ? { expectedLoTEType: input.expectedLoTEType }
+        : {}),
+    });
+    if (!pilot.valid || !pilot.payload) {
+      const findings = pilot.findings.map(
+        (finding) => `${finding.code}: ${finding.message}`,
+      );
+      throw new PublicationError(
+        `APTITUDE pilot verification failed: ${findings.join("; ")}`,
+        pilot.findings[0]?.code ?? "PILOT_VERIFICATION_FAILED",
+        findings,
+      );
+    }
+    document = pilot.payload;
+    pilotSignerCertificatePem = pilot.signerCertificatePem;
+    signerCertificatePem = pilot.signerCertificatePem ?? signerCertificatePem;
+  } else {
+    const verifyResult = await verifyJades({
+      compactJws: trimmed,
+      certificatePem: input.certificatePem,
+      clock: input.clock,
+    });
 
-  if (!verifyResult.payload) {
-    throw new PublicationError(
-      "Failed to parse signed payload as valid JSON",
-      "INVALID_PAYLOAD",
-    );
+    if (!verifyResult.payload) {
+      throw new PublicationError(
+        "Failed to parse signed payload as valid JSON",
+        "INVALID_PAYLOAD",
+      );
+    }
+
+    if (!verifyResult.valid) {
+      const findings = verifyResult.findings.map(
+        (f) => `${f.code}: ${f.message}`,
+      );
+      throw new PublicationError(
+        `Signature verification failed: ${findings.join("; ")}`,
+        "SIGNATURE_INVALID",
+        findings,
+      );
+    }
+    document = verifyResult.payload;
   }
 
-  if (!verifyResult.valid) {
-    const findings = verifyResult.findings.map(
-      (f) => `${f.code}: ${f.message}`,
-    );
-    throw new PublicationError(
-      `Signature verification failed: ${findings.join("; ")}`,
-      "SIGNATURE_INVALID",
-      findings,
-    );
-  }
-
-  const signer = getSignerInfo(input.certificatePem);
+  const signer = getSignerInfo(signerCertificatePem);
 
   const certValidFrom = new Date(signer.validFrom);
   const certValidTo = new Date(signer.validTo);
@@ -168,11 +226,13 @@ export async function publish(
     );
   }
 
-  const document = verifyResult.payload;
   const loteJson = JSON.stringify(document);
   const loteJsonSha256 = sha256(loteJson);
 
-  const etsiResult = await validateEtsiStruct(document);
+  const etsiResult =
+    profile === APTITUDE_PILOT_PROFILE
+      ? await validateEtsiStruct(document, { strictProfileOverlays: false })
+      : await validateEtsiStruct(document);
   const structuralFindings = etsiResult.valid
     ? []
     : etsiResult.findings.map((f) => `${f.path}: ${f.message}`);
@@ -213,6 +273,12 @@ export async function publish(
     signatureValid: true,
     etsiSchemaValid: etsiResult.valid,
     signerTrustStatus: "not_evaluated",
+    ...(profile === APTITUDE_PILOT_PROFILE
+      ? {
+          publicationProfile: profile,
+          mediaType: APTITUDE_LOTE_MEDIA_TYPE,
+        }
+      : {}),
   };
 
   return {
@@ -221,5 +287,8 @@ export async function publish(
     manifest,
     loteJson,
     structuralFindings,
+    ...(pilotSignerCertificatePem !== undefined
+      ? { signerCertificatePem: pilotSignerCertificatePem }
+      : {}),
   };
 }

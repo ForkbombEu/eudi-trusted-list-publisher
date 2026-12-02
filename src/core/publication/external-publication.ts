@@ -28,6 +28,18 @@ import {
   preflightLoteArtifact,
 } from "./lote-artifact-preflight.js";
 import {
+  APTITUDE_PILOT_PROFILE,
+  DEFAULT_PUBLICATION_PROFILE,
+  getPilotProfile,
+  pilotProfileForLoTEType,
+  type PilotProfileFamily,
+  type PublicationProfileId,
+} from "../profiles/aptitude-pr135-1941b7f.js";
+import {
+  formatAptitudeFinding,
+  preflightAptitudeLote,
+} from "./aptitude-preflight.js";
+import {
   InspectorClient,
   unavailableInspectorEvaluation,
   type InspectorClient as InspectorClientContract,
@@ -46,6 +58,14 @@ export interface PublishSignedLoteOptions {
   readonly compactJws: string;
   /** The certificate expected to have signed it. */
   readonly certificatePem: string;
+  /** Explicit profile selection; absent means strict ETSI. */
+  readonly publicationProfile?: PublicationProfileId;
+  /** The pilot type the caller expects, when it already knows one. */
+  readonly pilotFamily?: PilotProfileFamily;
+  /** Type-specific OJA public signer set for a pilot publication. */
+  readonly pilotSignerCertificates?: readonly string[];
+  /** Configured OJA publication URI for the pilot type. */
+  readonly ojaPublicationUri?: string;
   readonly publicationStore: PublicationStore;
   /** `undefined` keeps the historical default client; `null` disables it. */
   readonly inspectorClient?: InspectorClientContract | null;
@@ -59,6 +79,8 @@ export interface SignedLotePreflightFailure {
   readonly code: string;
   readonly error: string;
   readonly findings?: readonly string[];
+  /** Informational strict ETSI deviations of a refused pilot artifact. */
+  readonly strictDeviations?: readonly string[];
   /** The Inspector evidence behind a gate refusal, when it exists. */
   readonly inspector?: InspectorEvaluation;
 }
@@ -79,6 +101,12 @@ export type PublishSignedLoteResult =
       readonly publication: PublicationResult;
       readonly inspector: InspectorEvaluation;
       readonly preflight: SignedLotePreflightCoverage;
+      readonly publicationProfile: PublicationProfileId;
+      /**
+       * Informational strict ETSI deviations. A pilot-valid artifact is never
+       * reported as a strict Annex pass; these findings never block here.
+       */
+      readonly strictDeviations: readonly string[];
       /** A committed version whose Inspector evidence could not be filed. */
       readonly warning?: string;
       readonly indexWarning?: string;
@@ -95,7 +123,7 @@ function inspectorRequest(
     compactJades: compactJws,
     source: `${publication.listKey}/versions/${publication.sequenceNumber}/lote.jades`,
     declared: {
-      mimeType: "application/jose",
+      mimeType: publication.manifest.mediaType ?? "application/jose",
       loteType: information.LoTEType ?? "",
       schemeOperatorName: information.SchemeOperatorName[0]?.value ?? "",
       schemeTerritory: information.SchemeTerritory ?? "",
@@ -112,12 +140,26 @@ export async function publishSignedLote(
 ): Promise<PublishSignedLoteResult> {
   const compactJws = options.compactJws.trim();
   const clock = options.clock ?? new Date();
+  const profile = options.publicationProfile ?? DEFAULT_PUBLICATION_PROFILE;
+  const expectedPilotType =
+    options.pilotFamily !== undefined
+      ? getPilotProfile(options.pilotFamily).loTEType
+      : undefined;
   let publication: PublicationResult;
   try {
     publication = await publish({
       compactJws,
       certificatePem: options.certificatePem,
       clock,
+      ...(profile !== DEFAULT_PUBLICATION_PROFILE
+        ? { publicationProfile: profile }
+        : {}),
+      ...(options.pilotSignerCertificates !== undefined
+        ? { pilotSignerCertificates: options.pilotSignerCertificates }
+        : {}),
+      ...(expectedPilotType !== undefined
+        ? { expectedLoTEType: expectedPilotType }
+        : {}),
     });
   } catch (error) {
     if (error instanceof PublicationError)
@@ -139,21 +181,66 @@ export async function publishSignedLote(
     signed, never repaired and re-signed to pass.
   */
   const document = JSON.parse(publication.loteJson) as LoTEDocument;
-  const preflight = preflightLoteArtifact(document, {
-    clock,
-    signingCertificatePem: options.certificatePem,
-    highestStoredSequence: options.publicationStore.getHighestStoredSequence(
-      publication.listKey,
-    ),
-  });
-  if (preflight.findings.length > 0) {
-    const findings = preflight.findings.map(formatLoteArtifactFinding);
-    return {
-      success: false,
-      code: "PROFILE_VALIDATION_FAILED",
-      error: `Local artifact preflight failed: ${findings.join("; ")}`,
-      findings,
-    };
+  const highestStoredSequence =
+    options.publicationStore.getHighestStoredSequence(publication.listKey);
+  let checked: readonly string[];
+  let notChecked: readonly string[];
+  let strictDeviations: readonly string[];
+
+  if (profile === APTITUDE_PILOT_PROFILE) {
+    const resolvedFamily =
+      options.pilotFamily ??
+      pilotProfileForLoTEType(
+        document.LoTE.ListAndSchemeInformation.LoTEType ?? "",
+      )?.family;
+    if (resolvedFamily === undefined)
+      return {
+        success: false,
+        code: "PILOT_PROFILE_UNKNOWN",
+        error:
+          "The pilot artifact does not name one of the seven APTITUDE LoTE types.",
+      };
+    const preflight = preflightAptitudeLote(document, {
+      clock,
+      highestStoredSequence,
+      ...(options.ojaPublicationUri !== undefined
+        ? { ojaPublicationUri: options.ojaPublicationUri }
+        : {}),
+      ...(publication.signerCertificatePem !== undefined
+        ? { signingCertificatePem: publication.signerCertificatePem }
+        : {}),
+    });
+    strictDeviations = preflight.strictDeviations;
+    if (preflight.findings.length > 0) {
+      const findings = preflight.findings.map(formatAptitudeFinding);
+      return {
+        success: false,
+        code: "PROFILE_VALIDATION_FAILED",
+        error: `Aptitude pilot preflight failed: ${findings.join("; ")}`,
+        findings,
+        strictDeviations,
+      };
+    }
+    checked = preflight.checked;
+    notChecked = preflight.notChecked;
+  } else {
+    const preflight = preflightLoteArtifact(document, {
+      clock,
+      signingCertificatePem: options.certificatePem,
+      highestStoredSequence,
+    });
+    if (preflight.findings.length > 0) {
+      const findings = preflight.findings.map(formatLoteArtifactFinding);
+      return {
+        success: false,
+        code: "PROFILE_VALIDATION_FAILED",
+        error: `Local artifact preflight failed: ${findings.join("; ")}`,
+        findings,
+      };
+    }
+    checked = preflight.checked;
+    notChecked = preflight.notChecked;
+    strictDeviations = [];
   }
 
   const client =
@@ -208,7 +295,9 @@ export async function publishSignedLote(
     success: true,
     publication,
     inspector,
-    preflight: { checked: preflight.checked, notChecked: preflight.notChecked },
+    preflight: { checked, notChecked },
+    publicationProfile: profile,
+    strictDeviations,
     ...(warning ? { warning } : {}),
     ...(storeResult.indexWarning
       ? { indexWarning: storeResult.indexWarning }

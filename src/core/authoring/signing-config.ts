@@ -12,14 +12,29 @@ import {
   type EnabledProfileFamily,
 } from "../profiles/registry.js";
 import {
+  DEFAULT_PUBLICATION_PROFILE,
+  getPilotProfile,
+  parsePublicationProfileId,
+  type PilotProfileFamily,
+  type PublicationProfileId,
+} from "../profiles/aptitude-pr135-1941b7f.js";
+import {
   isTrustedListConfigRecord,
   parseTrustedListConfigEntry,
   type TrustedListConfigEntry,
 } from "../tsl612/list-config.js";
 
+/** A TS 119 602 entity family, strict or pilot-only. */
+export type PublicationFamily = EnabledProfileFamily | PilotProfileFamily;
+
 export interface SigningConfigEntry {
   listKey: string;
-  family: EnabledProfileFamily;
+  family: PublicationFamily;
+  /**
+   * Explicit profile. Absent means the strict ETSI profile, so every existing
+   * configuration loads unchanged.
+   */
+  publicationProfile?: PublicationProfileId;
   schemeOperatorName: string;
   schemeOperatorStreet: string;
   schemeOperatorCountry: string;
@@ -68,7 +83,7 @@ export interface SigningConfig {
 }
 export interface SigningConfigEntryDisplay {
   listKey: string;
-  family: EnabledProfileFamily;
+  family: PublicationFamily;
   configured: boolean;
   certificateSubject?: string;
   certificateFingerprint?: string;
@@ -99,7 +114,10 @@ const FIELDS = [
 /** Annex D/E require at least two scheme information URIs. */
 const MIN_SCHEME_INFORMATION_URIS = 2;
 
-function uriListField(record: Record<string, unknown>): string[] {
+function uriListField(
+  record: Record<string, unknown>,
+  publicationProfile: PublicationProfileId,
+): string[] {
   const value = record.schemeInformationUris;
   if (!Array.isArray(value))
     throw new Error(
@@ -112,6 +130,13 @@ function uriListField(record: Record<string, unknown>): string[] {
       );
     return entry;
   });
+  if (publicationProfile !== DEFAULT_PUBLICATION_PROFILE) {
+    if (uris.length !== 1)
+      throw new Error(
+        "An Aptitude pilot entry must list exactly one schemeInformationUris value: the OJA publication URI.",
+      );
+    return uris;
+  }
   if (uris.length < MIN_SCHEME_INFORMATION_URIS)
     throw new Error(
       `schemeInformationUris must list at least ${MIN_SCHEME_INFORMATION_URIS} URIs.`,
@@ -131,11 +156,24 @@ function parseEntry(value: unknown): SigningConfigEntry {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     throw new Error("Signing configuration entry must be an object.");
   const record = value as Record<string, unknown>;
+  const publicationProfile =
+    record.publicationProfile === undefined
+      ? DEFAULT_PUBLICATION_PROFILE
+      : parsePublicationProfileId(record.publicationProfile);
+  if (publicationProfile === undefined)
+    throw new Error(
+      "Signing configuration publicationProfile is not a known publication profile.",
+    );
   const family = stringField(record, "family");
-  getEnabledProfile(family);
+  if (publicationProfile === DEFAULT_PUBLICATION_PROFILE)
+    getEnabledProfile(family);
+  else getPilotProfile(family);
   return {
     listKey: stringField(record, "listKey"),
-    family: family as EnabledProfileFamily,
+    family: family as PublicationFamily,
+    ...(publicationProfile !== DEFAULT_PUBLICATION_PROFILE
+      ? { publicationProfile }
+      : {}),
     schemeOperatorName: stringField(record, "schemeOperatorName"),
     schemeOperatorStreet: stringField(record, "schemeOperatorStreet"),
     schemeOperatorCountry: stringField(record, "schemeOperatorCountry"),
@@ -147,7 +185,7 @@ function parseEntry(value: unknown): SigningConfigEntry {
     certFile: stringField(record, "certFile"),
     schemeOperatorEmail: stringField(record, "schemeOperatorEmail"),
     schemeOperatorWebsite: stringField(record, "schemeOperatorWebsite"),
-    schemeInformationUris: uriListField(record),
+    schemeInformationUris: uriListField(record, publicationProfile),
     policyUri: stringField(record, "policyUri"),
     ...defectsField(record),
   };
@@ -256,7 +294,8 @@ export function findSigningConfig(
 ): SigningConfigEntry | undefined {
   const entry = config.lists.find((candidate) => candidate.listKey === listKey);
   if (!entry) return undefined;
-  getEnabledProfile(entry.family);
+  if (entry.publicationProfile !== undefined) getPilotProfile(entry.family);
+  else getEnabledProfile(entry.family);
   return entry as SigningConfigEntry;
 }
 export function getWalletProviderConfigs(
@@ -276,7 +315,10 @@ export function signingConfigDisplay(
 ): SigningConfigEntryDisplay[] {
   return config.lists.flatMap((entry) => {
     try {
-      const family = getEnabledProfile(entry.family).family;
+      const family =
+        entry.publicationProfile !== undefined
+          ? getPilotProfile(entry.family).family
+          : getEnabledProfile(entry.family).family;
       let certificateSubject: string | undefined;
       let certificateFingerprint: string | undefined;
       if (existsSync(entry.certFile)) {

@@ -128,6 +128,7 @@ export type {
   SigningConfig,
   SigningConfigEntry,
   SigningConfigEntryDisplay,
+  PublicationFamily,
 } from "./signing-config.js";
 export type { AuthoringStoreConfig } from "./authoring-store.js";
 export type {

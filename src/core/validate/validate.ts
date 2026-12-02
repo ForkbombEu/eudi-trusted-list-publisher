@@ -149,12 +149,26 @@ export async function validateAuthoring(
   };
 }
 
+export interface EtsiValidationOptions {
+  /**
+   * Apply the strict Annex H/I profile overlays. Default true. The Aptitude
+   * pilot passes false: it reuses the same LoTEType URIs while deliberately
+   * departing from the strict self-pointer/archive arrangements, so applying
+   * those overlays would reject a pilot-valid artifact for a deviation the
+   * pilot preflight reports separately.
+   */
+  strictProfileOverlays?: boolean;
+}
+
 export async function validateEtsiStruct(
   document: unknown,
+  options: EtsiValidationOptions = {},
 ): Promise<ValidationResult> {
   const validate = await getEtsiValidator();
   const baseValid = validate(document);
   const findings = toFindings(validate, "etsi");
+  if (options.strictProfileOverlays === false)
+    return { valid: baseValid, findings };
   let profileValid = true;
   if (isPubEaaDocument(document)) {
     const validateProfile = await getPubEaaValidator();

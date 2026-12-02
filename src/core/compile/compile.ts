@@ -21,11 +21,7 @@ import type {
 import { LOTE_VERSION_IDENTIFIER } from "../profiles/wallet-provider/constants.js";
 import { X509Certificate } from "node:crypto";
 import { assessServiceCertificatesRole } from "../authoring/service-certificate-role.js";
-import {
-  getProfile,
-  type ProfileFamily,
-  type TrustedEntityProfile,
-} from "../profiles/registry.js";
+import { getProfile, type ProfileFamily } from "../profiles/registry.js";
 import {
   certificateDerBase64,
   isLegalBasisReference,
@@ -79,9 +75,26 @@ function toPostalAddress(
   );
 }
 
-function compileEntity(
+/**
+ * The entity-level decisions a compilation profile has to supply. The strict
+ * registry profiles and the Aptitude pilot profiles are structurally
+ * different, but entity compilation is the same operation for both.
+ */
+export interface EntityCompileProfile {
+  readonly label: string;
+  readonly usesServiceStatus: boolean;
+  readonly requiresLegalBasisReference: boolean;
+  /** Reject a supplied ServiceUniqueIdentifier extension. */
+  readonly allowServiceUniqueIdentifier: boolean;
+  /** Require the ServiceUniqueIdentifier extension. */
+  readonly requireServiceUniqueIdentifier: boolean;
+  /** Reject a ServiceTypeIdentifier inside a ServiceHistory instance. */
+  readonly allowHistoryServiceTypeIdentifier: boolean;
+}
+
+export function compileEntity(
   entity: AuthoringEntity,
-  profile: TrustedEntityProfile,
+  profile: EntityCompileProfile,
 ): TrustedEntity {
   if (profile.requiresLegalBasisReference) {
     if (!entity.teTradeName || entity.teTradeName.length === 0)
@@ -161,6 +174,10 @@ function compileEntity(
       Annex G do not use the extension, so no empty container is emitted for
       them.
     */
+    if (svc.serviceUniqueIdentifier && !profile.allowServiceUniqueIdentifier)
+      throw new Error(
+        `${profile.label} services do not publish a ServiceUniqueIdentifier extension.`,
+      );
     if (svc.serviceUniqueIdentifier) {
       si.ServiceInformationExtensions = [
         {
@@ -168,7 +185,10 @@ function compileEntity(
           ServiceUniqueIdentifier: svc.serviceUniqueIdentifier,
         },
       ];
-    }
+    } else if (profile.requireServiceUniqueIdentifier)
+      throw new Error(
+        `${profile.label} services require a ServiceUniqueIdentifier extension.`,
+      );
 
     if (svc.serviceSupplyPoints && svc.serviceSupplyPoints.length > 0) {
       si.ServiceSupplyPoints = svc.serviceSupplyPoints.map((sp) => ({
@@ -198,8 +218,13 @@ function compileEntity(
           ServiceStatus: instance.serviceStatus,
           StatusStartingTime: normalizeUtcDateTime(instance.statusStartingTime),
         };
-        if (instance.serviceTypeIdentifier)
+        if (instance.serviceTypeIdentifier) {
+          if (!profile.allowHistoryServiceTypeIdentifier)
+            throw new Error(
+              `${profile.label} history instances omit ServiceTypeIdentifier.`,
+            );
           history.ServiceTypeIdentifier = instance.serviceTypeIdentifier;
+        }
         return history;
       });
     }
@@ -411,9 +436,17 @@ export function compileForProfile(
     ListAndSchemeInformation: schemeInfo,
   };
 
+  const entityProfile: EntityCompileProfile = {
+    label: profile.label,
+    usesServiceStatus: profile.usesServiceStatus,
+    requiresLegalBasisReference: profile.requiresLegalBasisReference,
+    allowServiceUniqueIdentifier: true,
+    requireServiceUniqueIdentifier: false,
+    allowHistoryServiceTypeIdentifier: true,
+  };
   if (input.entities.length > 0) {
     lote.TrustedEntitiesList = input.entities.map((entity) =>
-      compileEntity(entity, profile),
+      compileEntity(entity, entityProfile),
     );
   }
 

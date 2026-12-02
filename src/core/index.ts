@@ -4,6 +4,32 @@ export {
   type CompileResult,
 } from "./compile/compile.js";
 export {
+  compileAptitudeLote,
+  type AptitudeCompileResult,
+} from "./compile/aptitude.js";
+export {
+  APTITUDE_PILOT_PROFILE,
+  APTITUDE_PILOT_PROFILE_LABEL,
+  APTITUDE_PILOT_SOURCE_REVISION,
+  APTITUDE_LOTE_MEDIA_TYPE,
+  DEFAULT_PUBLICATION_PROFILE,
+  ETSI_LOTE_MEDIA_TYPE,
+  PILOT_PROFILE_FAMILIES,
+  PILOT_PROFILE_REGISTRY,
+  PUBLICATION_PROFILES,
+  PUBLICATION_PROFILE_IDS,
+  getPilotProfile,
+  getPublicationProfile,
+  isPilotProfileFamily,
+  parsePublicationProfileId,
+  pilotAllowsServiceType,
+  pilotProfileForLoTEType,
+  type PilotProfile,
+  type PilotProfileFamily,
+  type PublicationProfileDescriptor,
+  type PublicationProfileId,
+} from "./profiles/aptitude-pr135-1941b7f.js";
+export {
   PROFILE_REGISTRY,
   getProfile,
   profileForLoTEType,
@@ -44,6 +70,7 @@ export {
   serializeCompactJAdES,
   serializeSignedLoTE,
   certificateFingerprint,
+  certificateSha256Thumbprint,
   type SignInput,
   type SignedLoTE,
 } from "./signing/signing.js";
@@ -53,6 +80,13 @@ export {
   type VerificationResult,
   type VerificationFinding,
 } from "./verification/verification.js";
+export {
+  verifyPilotLote,
+  duplicateJsonMemberNames,
+  type PilotVerificationFinding,
+  type PilotVerificationInput,
+  type PilotVerificationResult,
+} from "./verification/pilot-verification.js";
 export {
   type MultiLangString,
   type NonEmptyMultiLangURI,
@@ -111,6 +145,29 @@ export {
   type LoteRequirementCoverage,
 } from "./publication/lote-artifact-preflight.js";
 export {
+  APTITUDE_LOTE_REQUIREMENTS,
+  formatAptitudeFinding,
+  pilotFamilyOfDocument,
+  preflightAptitudeLote,
+  type AptitudePreflightFinding,
+  type AptitudePreflightOptions,
+  type AptitudePreflightResult,
+  type AptitudeRequirement,
+  type AptitudeRequirementCoverage,
+} from "./publication/aptitude-preflight.js";
+export {
+  buildAptitudeOjaTemplate,
+  type OjaTemplate,
+  type OjaTemplateEntry,
+  type OjaTemplateOptions,
+} from "./pilot/oja-template.js";
+export {
+  generateAptitudePilotArtifacts,
+  type GenerateAptitudePilotOptions,
+  type PilotArtifactReport,
+  type PilotSigningMaterial,
+} from "./pilot/generate.js";
+export {
   PublicationStore,
   loadVersionArtifacts,
   type StoreConfig,
@@ -154,6 +211,7 @@ export {
   type SigningConfig,
   type SigningConfigEntry,
   type SigningConfigEntryDisplay,
+  type PublicationFamily,
   type SubmissionFieldError,
   type SubmissionParseResult,
   type ServiceCertificateFamily,

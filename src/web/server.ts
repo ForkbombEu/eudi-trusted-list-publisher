@@ -8,6 +8,7 @@ import { resolve, extname } from "node:path";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { parse as parseYaml } from "yaml";
 import { PublicationStore } from "../core/publication/store.js";
+import type { Manifest } from "../core/publication/manifest.js";
 import {
   AuthoringStore,
   SettingsStore,
@@ -114,6 +115,15 @@ const MIME: Record<string, string> = {
 
 /** RFC 7515 section 9.2.1: the registered media type for a compact JWS/JAdES. */
 const JADES_MEDIA_TYPE = "application/jose";
+
+/**
+ * The artifact's media type comes from its manifest, not from the file
+ * extension: a strict ETSI version is application/jose and an explicitly
+ * selected Aptitude pilot version is application/jwt.
+ */
+function loteMediaType(manifest: Manifest | null | undefined): string {
+  return manifest?.mediaType ?? JADES_MEDIA_TYPE;
+}
 
 const DEFAULT_MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ADMIN_COOKIE = "tlp_admin_token";
@@ -1323,13 +1333,14 @@ export function createWebServer(config: ServerConfig) {
       send404(res);
       return;
     }
+    const manifest = await store.loadManifest(listKey, sequenceNumber);
     sendResponse(
       res,
       200,
       content,
       artifact === "lote.json"
         ? "application/json; charset=utf-8"
-        : JADES_MEDIA_TYPE,
+        : loteMediaType(manifest),
       "no-store",
       { "Content-Disposition": "inline" },
     );
@@ -1362,6 +1373,17 @@ export function createWebServer(config: ServerConfig) {
     listKey: string,
     sequenceNumber: number,
   ): Promise<void> {
+    const manifest = await s.loadManifest(listKey, sequenceNumber);
+    if (
+      manifest?.publicationProfile !== undefined &&
+      sequenceNumber !== s.getHighestStoredSequence(listKey)
+    ) {
+      send404(
+        res,
+        "This Aptitude pilot list publishes only its current version. Earlier versions remain in the audit store but are not a public historical-membership service.",
+      );
+      return;
+    }
     const content = await s.loadVersionBytes(
       listKey,
       sequenceNumber,
@@ -1371,7 +1393,7 @@ export function createWebServer(config: ServerConfig) {
       send404(res);
       return;
     }
-    sendResponse(res, 200, content, JADES_MEDIA_TYPE, "no-store", {
+    sendResponse(res, 200, content, loteMediaType(manifest), "no-store", {
       "Content-Disposition": "inline",
     });
   }
@@ -1737,6 +1759,8 @@ ${pageSection(
         const family = signingConfig
           ? findSigningConfig(signingConfig, key)?.family
           : undefined;
+        const latestManifest = await s.loadManifest(key, latest.sequenceNumber);
+        const pilot = latestManifest?.publicationProfile !== undefined;
         /*
           The defect selection is read from the version's own fixture metadata
           rather than the signing configuration, so the column is correct in
@@ -1745,11 +1769,14 @@ ${pageSection(
         const defectIds = defectIdsFromFixture(
           s.readFixtureMetadata(key, latest.sequenceNumber),
         );
+        const profileChip = pilot
+          ? '<span class="chip" title="APTITUDE PR #135 at 1941b7f, OPEN DRAFT">Aptitude pilot</span>'
+          : "";
         rows += `
       <tr${defectIds.length > 0 ? ' class="catalogue-row-broken"' : ""}>
         <td><a href="/lists/${escapeHtml(key)}">${listPlainName(key, family)}</a></td>
-        <td>${family ? familyChip(family) : "&mdash;"}</td>
-        <td>${index.versions.length}</td>
+        <td>${family ? familyChip(family) : "&mdash;"}${profileChip ? ` ${profileChip}` : ""}</td>
+        <td>${pilot ? 1 : index.versions.length}</td>
         <td>${escapeHtml(latest.issueDate)}</td>
         <td>${escapeHtml(latest.nextUpdateDate)}</td>
         <td>${latest.signatureValid ? "&#x2705; valid" : "&#x274C; invalid"}</td>
@@ -1808,13 +1835,28 @@ ${pageSection(
         send404(res, `List "${listKey}" not found`);
         return;
       }
-      const sequence =
-        requested ?? versions[versions.length - 1]!.sequenceNumber;
+      const latestSequence = versions[versions.length - 1]!.sequenceNumber;
+      const sequence = requested ?? latestSequence;
       const manifest = await s.loadManifest(listKey, sequence);
       if (!manifest) {
         send404(res, `Version ${sequence} not found`);
         return;
       }
+      if (
+        manifest.publicationProfile !== undefined &&
+        sequence !== latestSequence
+      ) {
+        send404(
+          res,
+          "This Aptitude pilot list publishes only its current version. Earlier versions remain in the internal audit store but are not exposed as a public historical-membership service.",
+        );
+        return;
+      }
+      /* The picker offers only the current version of a current-only pilot list. */
+      const pickerVersions =
+        manifest.publicationProfile !== undefined
+          ? versions.slice(-1)
+          : versions;
       const family = profileForLoTEType(manifest.loteType)?.family;
       const fixtureMetadata = s.readFixtureMetadata(listKey, sequence);
       const defectIds = defectIdsFromFixture(fixtureMetadata);
@@ -1869,7 +1911,7 @@ ${pageSection(
             listKey,
             schemeName,
             sequenceNumber: sequence,
-            versions,
+            versions: pickerVersions,
             issueDate: manifest.issueDate,
             nextUpdate: manifest.nextUpdateDate,
             broken: defectIds.length > 0,
@@ -1905,6 +1947,12 @@ ${pageSection(
 <tr><th>Next Update</th><td>${escapeHtml(manifest.nextUpdateDate)}</td></tr>
 <tr><th>Scheme Operator</th><td>${escapeHtml(manifest.schemeOperatorName)}</td></tr>
 <tr><th>Territory</th><td>${escapeHtml(manifest.territory)}</td></tr>
+${
+  manifest.publicationProfile !== undefined
+    ? `<tr><th>Publication Profile</th><td><code>${escapeHtml(manifest.publicationProfile)}</code> (APTITUDE PR #135 @ 1941b7f, OPEN DRAFT)</td></tr>
+<tr><th>Media Type</th><td><code>${escapeHtml(loteMediaType(manifest))}</code></td></tr>`
+    : ""
+}
 <tr><th>Publication Timestamp</th><td>${escapeHtml(manifest.publicationTimestamp)}</td></tr>
 </table>
 <h3 class="subsection-heading">Signature &amp; Validation</h3>
@@ -1947,12 +1995,25 @@ ${pageSection(
           const latest = index?.versions.length
             ? index.versions[index.versions.length - 1]
             : null;
+          const manifest =
+            latest === null || latest === undefined
+              ? null
+              : await store.loadManifest(key, latest.sequenceNumber);
           return {
             listKey: key,
-            versionCount: index?.versions.length ?? 0,
+            versionCount:
+              manifest?.publicationProfile !== undefined
+                ? 1
+                : (index?.versions.length ?? 0),
             latestSequenceNumber: latest?.sequenceNumber ?? null,
             latestIssueDate: latest?.issueDate ?? null,
             latestNextUpdate: latest?.nextUpdateDate ?? null,
+            ...(manifest?.publicationProfile !== undefined
+              ? {
+                  publicationProfile: manifest.publicationProfile,
+                  mediaType: manifest.mediaType,
+                }
+              : {}),
           };
         }),
       );
@@ -1992,6 +2053,25 @@ ${pageSection(
         });
         return;
       }
+      const latest = index.versions[index.versions.length - 1];
+      const latestManifest =
+        latest === undefined
+          ? null
+          : await store.loadManifest(listKey, latest.sequenceNumber);
+      if (latestManifest?.publicationProfile !== undefined) {
+        sendJson(
+          res,
+          200,
+          {
+            listKey,
+            publicationProfile: latestManifest.publicationProfile,
+            mediaType: latestManifest.mediaType,
+            versions: latest === undefined ? [] : [latest],
+          },
+          "no-store",
+        );
+        return;
+      }
       sendJson(res, 200, index, "no-store");
     } catch {
       sendJson(res, 500, { error: "internal_error" });
@@ -2021,6 +2101,18 @@ ${pageSection(
         sendJson(res, 404, {
           error: "not_found",
           message: `Version ${sequence} not found`,
+        });
+        return;
+      }
+      if (
+        manifest.publicationProfile !== undefined &&
+        sequence !== store.getHighestStoredSequence(listKey)
+      ) {
+        sendJson(res, 404, {
+          error: "not_found",
+          message:
+            "This Aptitude pilot list publishes only its current version. Earlier versions are retained in the internal audit store but are not exposed as a public historical-membership service.",
+          publicationProfile: manifest.publicationProfile,
         });
         return;
       }
@@ -2069,6 +2161,19 @@ ${pageSection(
         );
         return;
       }
+      const manifest = await store.loadManifest(listKey, sequence);
+      if (
+        manifest?.publicationProfile !== undefined &&
+        sequence !== store.getHighestStoredSequence(listKey)
+      ) {
+        sendJson(res, 404, {
+          error: "not_found",
+          message:
+            "This Aptitude pilot list publishes only its current version. Earlier versions are retained in the internal audit store but are not exposed as a public historical-membership service.",
+          publicationProfile: manifest.publicationProfile,
+        });
+        return;
+      }
       const content = await store.loadVersionBytes(listKey, sequence, fileType);
       if (content === null) {
         sendJson(res, 404, {
@@ -2078,7 +2183,7 @@ ${pageSection(
         return;
       }
       const contentType =
-        fileType === "signature" ? JADES_MEDIA_TYPE : "application/json";
+        fileType === "signature" ? loteMediaType(manifest) : "application/json";
       const cacheControl = "public, max-age=86400, immutable";
       /*
         The version page links these as downloads. A filename is offered so the

@@ -540,10 +540,25 @@ components:
           type: string
         latestNextUpdate:
           type: string
+        publicationProfile:
+          type: string
+          description: >-
+            Explicit publication profile. Absent means the strict ETSI profile.
+            Present only for an opt-in Aptitude PR #135 pilot list.
+        mediaType:
+          type: string
+          description: Pilot artifact media type (`application/jwt`).
     IndexEntry:
       type: object
       properties:
         listKey:
+          type: string
+        publicationProfile:
+          type: string
+          description: >-
+            Present only for a pilot list; a pilot index exposes only its
+            current version publicly.
+        mediaType:
           type: string
         versions:
           type: array
@@ -613,6 +628,16 @@ components:
           type: boolean
         signerTrustStatus:
           type: string
+        publicationProfile:
+          type: string
+          description: >-
+            Written only for an opt-in Aptitude pilot version. Its absence is
+            the strict ETSI profile.
+        mediaType:
+          type: string
+          description: >-
+            Pilot media type (`application/jwt`). Strict ETSI versions serve
+            `application/jose` and omit the field.
     CreateTrustedListRequest:
       type: object
       required:
