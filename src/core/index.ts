@@ -95,11 +95,21 @@ export {
 } from "./publication/manifest.js";
 export {
   publishSignedLote,
-  assessSignedLoteProfile,
   type PublishSignedLoteOptions,
   type PublishSignedLoteResult,
+  type SignedLotePreflightCoverage,
   type SignedLotePreflightFailure,
 } from "./publication/external-publication.js";
+export {
+  LOTE_ARTIFACT_REQUIREMENTS,
+  formatLoteArtifactFinding,
+  preflightLoteArtifact,
+  type LoteArtifactFinding,
+  type LoteArtifactPreflightOptions,
+  type LoteArtifactPreflightResult,
+  type LoteArtifactRequirement,
+  type LoteRequirementCoverage,
+} from "./publication/lote-artifact-preflight.js";
 export {
   PublicationStore,
   loadVersionArtifacts,

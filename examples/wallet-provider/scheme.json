@@ -18,9 +18,14 @@
   "scheme": {
     "schemeName": [{ "lang": "en", "value": "Example Wallet Providers List" }],
     "schemeInformationURI": [
-      { "lang": "en", "uriValue": "https://example.org/wallet-providers" }
+      { "lang": "en", "uriValue": "https://example.org/wallet-providers" },
+      {
+        "lang": "en",
+        "uriValue": "https://example.org/wallet-providers/previous-versions"
+      }
     ],
     "schemeTerritory": "EU",
+    "policyUri": "https://example.org/wallet-providers/policy",
     "distributionPoints": [
       "https://example.org/wallet-providers-lote.json"
     ]
@@ -43,7 +48,8 @@
       ],
       "teElectronicAddress": [
         { "lang": "en", "uriValue": "mailto:info@example-wallet.nl" },
-        { "lang": "en", "uriValue": "https://example-wallet.nl" }
+        { "lang": "en", "uriValue": "https://example-wallet.nl" },
+        { "lang": "en", "uriValue": "tel:+31201234567" }
       ],
       "teInformationURI": [
         {

@@ -426,35 +426,67 @@ describe("CLI", () => {
   });
 
   describe("publish", () => {
+    /*
+      The example input carries fixed, illustrative dates. A publication is
+      refused once NextUpdate has passed, so the publish tests restate the
+      dates around the current time and add the signing certificate to the
+      self pointer, which the example cannot know in advance.
+    */
+    function currentSchemePath(
+      mutate?: (scheme: Record<string, unknown>) => void,
+    ): string {
+      const scheme = JSON.parse(readFileSync(SCHEME_PATH, "utf-8")) as Record<
+        string,
+        unknown
+      >;
+      const now = new Date();
+      const issued = new Date(now.getTime() - 60 * 60 * 1000);
+      const nextUpdate = new Date(issued);
+      nextUpdate.setUTCMonth(nextUpdate.getUTCMonth() + 5);
+      scheme["listIssueDateTime"] = `${issued.toISOString().slice(0, 19)}Z`;
+      scheme["nextUpdate"] = `${nextUpdate.toISOString().slice(0, 19)}Z`;
+      (scheme["scheme"] as Record<string, unknown>)["selfPointerCertificates"] =
+        [readFileSync(CERT_PATH, "utf-8")];
+      mutate?.(scheme);
+      const path = resolve(tmpdir(), `test-scheme-${randomUUID()}.json`);
+      writeFileSync(path, JSON.stringify(scheme), "utf-8");
+      return path;
+    }
+
+    function compileAndSign(schemePath: string, signedPath: string): void {
+      const compileResult = runCli(["compile", "-i", schemePath]);
+      expect(compileResult.status, compileResult.stderr).toBe(0);
+      const compiledPath = resolve(tmpdir(), `test-comp-${randomUUID()}.json`);
+      try {
+        writeFileSync(compiledPath, compileResult.stdout, "utf-8");
+        const signResult = runCli([
+          "sign",
+          "-i",
+          compiledPath,
+          "-k",
+          KEY_PATH,
+          "-c",
+          CERT_PATH,
+          "-o",
+          signedPath,
+        ]);
+        expect(signResult.status, signResult.stderr).toBe(0);
+      } finally {
+        rmSync(compiledPath, { force: true });
+      }
+    }
+
     it(
       "publishes a valid signed LoTE and exits 0",
       () => {
-        const compileResult = runCli(["compile", "-i", SCHEME_PATH]);
-        expect(compileResult.status).toBe(0);
+        const schemePath = currentSchemePath();
         const signedPath = resolve(
           tmpdir(),
           `test-pub-cli-${randomUUID()}.txt`,
         );
         const pubDir = resolve(tmpdir(), `test-pubdir-${randomUUID()}`);
         try {
-          const compiledPath = resolve(
-            tmpdir(),
-            `test-comp-${randomUUID()}.json`,
-          );
-          writeFileSync(compiledPath, compileResult.stdout, "utf-8");
-          const signResult = runCli([
-            "sign",
-            "-i",
-            compiledPath,
-            "-k",
-            KEY_PATH,
-            "-c",
-            CERT_PATH,
-            "-o",
-            signedPath,
-          ]);
-          expect(signResult.status).toBe(0);
-
+          compileAndSign(schemePath, signedPath);
           const pubResult = runCli([
             "publish",
             "-i",
@@ -463,17 +495,64 @@ describe("CLI", () => {
             CERT_PATH,
             "--publication-dir",
             pubDir,
+            "--inspector-url",
+            "",
           ]);
-          expect(pubResult.status).toBe(0);
-          expect(JSON.parse(pubResult.stdout).status).toBe("ok");
+          expect(pubResult.status, pubResult.stderr).toBe(0);
+          const output = JSON.parse(pubResult.stdout);
+          expect(output.status).toBe("ok");
+          expect(output.inspectorStatus).toBe("unavailable");
+          expect(output.localPreflight.status).toBe("passed");
+          expect(output.localPreflight.checked).toContain("base.freshness");
+          expect(output.localPreflight.notChecked).toContain("external.trust");
           expect(existsSync(pubDir)).toBe(true);
         } finally {
-          if (existsSync(signedPath)) unlinkSync(signedPath);
-          try {
-            rmSync(pubDir, { recursive: true, force: true });
-          } catch {
-            /* ok */
-          }
+          for (const path of [schemePath, signedPath, pubDir])
+            rmSync(path, { recursive: true, force: true });
+        }
+      },
+      CLI_TIMEOUT_MS,
+    );
+
+    it(
+      "refuses a signed LoTE without PolicyOrLegalNotice and writes nothing",
+      () => {
+        const schemePath = currentSchemePath((scheme) => {
+          delete (scheme["scheme"] as Record<string, unknown>)["policyUri"];
+        });
+        const signedPath = resolve(
+          tmpdir(),
+          `test-pub-cli-${randomUUID()}.txt`,
+        );
+        const pubDir = resolve(tmpdir(), `test-pubdir-${randomUUID()}`);
+        try {
+          compileAndSign(schemePath, signedPath);
+          const pubResult = runCli([
+            "publish",
+            "-i",
+            signedPath,
+            "-c",
+            CERT_PATH,
+            "--publication-dir",
+            pubDir,
+            "--inspector-url",
+            "",
+          ]);
+          expect(pubResult.status).toBe(6);
+          const diagnostic = JSON.parse(pubResult.stderr);
+          expect(diagnostic.code).toBe("PROFILE_VALIDATION_FAILED");
+          expect(diagnostic.findings).toEqual([
+            expect.stringContaining(
+              "[base.explicit_scheme_information] LoTE.ListAndSchemeInformation.PolicyOrLegalNotice",
+            ),
+          ]);
+          if (existsSync(pubDir))
+            expect(
+              readdirSync(pubDir).filter((e) => !e.startsWith(".staging_")),
+            ).toEqual([]);
+        } finally {
+          for (const path of [schemePath, signedPath, pubDir])
+            rmSync(path, { recursive: true, force: true });
         }
       },
       CLI_TIMEOUT_MS,

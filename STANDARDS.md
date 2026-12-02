@@ -808,6 +808,57 @@ document, so they are properties of the operator's signing material:
 
 Both are stated on the Create Trusted List form.
 
+### Signed-artifact preflight (requirement-to-check matrix)
+
+An externally signed artifact (`trusted-list-publisher publish`,
+`publishSignedLote()`) arrives without the authoring input the compiler would
+have checked. `preflightLoteArtifact()` in
+`src/core/publication/lote-artifact-preflight.ts` therefore evaluates every
+rule whose values are in the signed document, after the signature and the ETSI
+schema. The matrix is the exported `LOTE_ARTIFACT_REQUIREMENTS`; each row names
+its source, whether it is an ETSI requirement or local policy, and its coverage:
+
+| Row                                                    | Source                                       | Coverage    |
+| ------------------------------------------------------ | -------------------------------------------- | ----------- |
+| `base.schema`                                          | Annex A.1; Annex H/I overlays                | schema      |
+| `base.explicit_scheme_information`                     | clause 6.3.0, Table 1 (explicit column)      | checked     |
+| `base.date_time_form`                                  | clause 6.1.3                                 | checked     |
+| `base.freshness`                                       | clauses 6.3.14, 6.3.15                       | checked     |
+| `base.sequence_number`                                 | clause 6.3.2 (against the target store)      | checked     |
+| `base.scheme_name_territory`                           | clause 6.3.6                                 | checked     |
+| `base.country_codes`                                   | clauses 6.1.5, 6.3.5.1, 6.3.10, 6.5.3.1      | checked     |
+| `base.operator_electronic_address`                     | clause 6.3.5.2                               | checked     |
+| `base.extension_criticality`                           | clause 6.6.9                                 | checked     |
+| `base.language_en`                                     | clause 6.1.4                                 | not checked |
+| `profile.lote_type`, `profile.version_identifier`, `profile.scheme_metadata`, `profile.historical_information_period`, `profile.next_update_window` | Tables D.1–I.1 | checked |
+| `profile.scheme_information_uri` (two URIs, D–G and I) | Tables D.1, E.1, F.1, G.1, I.1               | checked     |
+| `profile.self_pointer` (D–G, I) / `profile.no_pointers` (H) | Tables D.1–I.1, clause 6.3.13           | checked     |
+| `profile.service_type`                                 | Tables D.3–I.3                               | checked     |
+| `profile.service_status_forbidden` (D–G, I) / `profile.service_status_required` (H) | Tables D.3–I.3, clauses 6.4.3, 6.4.4, 6.7 | checked |
+| `profile.service_unique_identifier` (D, E)             | Table E.3; local policy for D                | checked     |
+| `profile.service_certificate`, `profile.service_supply_point` (I) | Tables D.3–I.3                    | checked     |
+| `profile.service_certificate_role` (D, E)              | Tables D.3/E.3, RFC 5280 4.2.1.3/4.2.1.9     | checked (local policy) |
+| `profile.service_identity`, `profile.relying_party_ca` (F, G), `profile.certificate_set_consistency` (H) | Tables D.3–I.3 | checked (local policy) |
+| `profile.entity_contact`, `profile.entity_information_uri` | Tables D.2–I.2, clause 6.5.3.2           | checked     |
+| `profile.legal_basis` (H)                              | Table H.2                                    | schema      |
+| `external.trust`                                       | signer authorisation, trust anchors          | not checked |
+
+Freshness is measured against the publication time, not only between the two
+dates in the document: a list whose six-month window is valid but whose
+`NextUpdate` has already passed is expired (clause 6.3.15) and is refused, as
+is a list issued after the publication time or a closed list. A successful
+preflight returns the `checked` and `notChecked` rows and the CLI prints them;
+it is a local result, not ETSI conformance, and unknown external trust
+evidence stays a separate Inspector outcome. The preflight runs whether the
+Inspector gate is off, on or unavailable, never alters the signed bytes, and
+runs before any store, index or sequence mutation. The route publishes
+ordinary artifacts only; intentionally broken fixtures keep their explicit
+creation path and are never selected by list-key naming.
+
+All five ordinary TS 119 602 lists live on 2026-12-02 (PID 2, Pub-EAA 1,
+Wallet 3, WRPAC 3, WRPRC 2) produced no finding under this preflight; the
+broken PID fixture produced its expected findings.
+
 ### What stays unchecked
 
 For Annex F/G, `ts119602.service.extensions` reports `not_applicable` rather

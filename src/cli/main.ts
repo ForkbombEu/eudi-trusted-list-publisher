@@ -317,7 +317,7 @@ program
 program
   .command("publish")
   .description(
-    "Publish a signed LoTE to the immutable publication store. Runs the local signature, ETSI schema and decidable Annex profile preflight first. The compile-time input checks used by the administration routes are unavailable on a pre-signed artifact; enable the Inspector gate for deeper profile assessment.",
+    "Publish a signed LoTE to the immutable publication store. Runs the local signature, ETSI schema and artifact preflight first: every TS 119 602 base and Annex profile rule whose values are in the signed document, freshness against the current time, and the store's current sequence. A locally invalid artifact is refused whatever the Inspector gate setting. The output lists the preflight rows checked and those left unchecked; a local pass is not ETSI conformance or external trust.",
   )
   .requiredOption("-i, --input <path>", "Compact JAdES signed LoTE file")
   .requiredOption("-c, --cert-file <path>", "Expected signer certificate PEM")
@@ -400,6 +400,7 @@ program
         compactJadesSha256: published.manifest.compactJadesSha256,
         signingCertificateSha256: published.manifest.signingCertificateSha256,
         inspectorStatus: result.inspector.summary.status,
+        localPreflight: result.preflight,
         ...(result.indexWarning ? { indexWarning: result.indexWarning } : {}),
         ...(result.warning ? { warning: result.warning } : {}),
       };
@@ -414,6 +415,11 @@ program
             etsiSchemaValid: published.manifest.etsiSchemaValid,
             signerTrustStatus: published.manifest.signerTrustStatus,
             inspectorStatus: result.inspector.summary.status,
+            localPreflight: {
+              status: "passed",
+              checked: result.preflight.checked,
+              notChecked: result.preflight.notChecked,
+            },
             ...(result.warning ? { warning: result.warning } : {}),
           },
           null,

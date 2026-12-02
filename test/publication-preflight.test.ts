@@ -46,6 +46,7 @@ import { compileForProfile } from "../src/core/compile/compile.js";
 import { sign } from "../src/core/signing/signing.js";
 import { certificateDerBase64 } from "../src/core/model/lexical.js";
 import type { AuthoringInput } from "../src/core/model/authoring.js";
+import type { LoTEDocument } from "../src/core/model/types.js";
 import { createWebServer } from "../src/web/server.js";
 import type { AddressInfo } from "node:net";
 
@@ -748,6 +749,15 @@ describe("TS 119 612 preflight and commit boundary", () => {
 /* Creation, CLI publish and web error surfaces                        */
 /* ------------------------------------------------------------------ */
 
+/** The publication time of the signed-artifact tests, inside every validity window. */
+const SIGNED_CLOCK = new Date("2026-12-02T10:00:00Z");
+
+/**
+ * A complete Annex E input: explicit scheme information with a policy, the
+ * list-information and previous-versions URIs, a self pointer carrying the
+ * signing certificate, and an entity reachable by e-mail, web and telephone.
+ * The service certificate subject O ("Test") is the TEName.
+ */
 function walletAuthoringInput(serviceCertPem: string): AuthoringInput {
   return {
     schemeOperator: {
@@ -769,20 +779,24 @@ function walletAuthoringInput(serviceCertPem: string): AuthoringInput {
         { lang: "en", uriValue: "https://scheme.example/practice-statement" },
       ],
       policyUri: "https://scheme.example/policy",
+      selfPointerCertificates: [certificateDerBase64(TEST_CERT)],
     },
-    listIssueDateTime: "2026-01-01T00:00:00Z",
-    nextUpdate: "2026-07-01T00:00:00Z",
+    listIssueDateTime: "2026-11-01T00:00:00Z",
+    nextUpdate: "2027-04-01T00:00:00Z",
     loTESequenceNumber: 1,
     entities: [
       {
-        teName: [{ lang: "en", value: "Test Provider" }],
+        teName: [{ lang: "en", value: "Test" }],
         tePostalAddress: [
           { lang: "en", StreetAddress: "2 Provider Street", Country: "IT" },
         ],
         teElectronicAddress: [
           { lang: "en", uriValue: "mailto:trust@provider.example" },
+          { lang: "en", uriValue: "https://provider.example" },
+          { lang: "en", uriValue: "tel:+39021234567" },
         ],
         teInformationURI: [
+          { lang: "en", uriValue: "https://provider.example/policies" },
           {
             lang: "en",
             uriValue:
@@ -817,13 +831,15 @@ async function testSigningKey(): Promise<globalThis.CryptoKey> {
 }
 
 /**
- * The healthy document is compiled with the test signing certificate, then the
- * service certificate is swapped before signing. That is the only way to reach
- * the signed-artifact route with a profile violation: the administrative
- * compiler would otherwise refuse it before the CLI is involved.
+ * The healthy document is compiled, optionally altered, then signed with the
+ * repository's public test key. Altering it before signing is the only way to
+ * reach the signed-artifact route with a violation: the administrative
+ * compiler would refuse it before the CLI is involved. The signed bytes are
+ * what the route receives; nothing alters them afterwards.
  */
 async function signedWalletLote(
   serviceCertPem: string = TEST_CERT,
+  mutate?: (document: LoTEDocument) => void,
 ): Promise<string> {
   const { document } = compileForProfile(
     "wallet-providers",
@@ -837,11 +853,12 @@ async function signedWalletLote(
       { val: certificateDerBase64(serviceCertPem) },
     ];
   }
+  mutate?.(document);
   const signed = await sign({
     document,
     key: await testSigningKey(),
     certificatePem: TEST_CERT,
-    signingTime: new Date("2026-01-01T00:00:00Z"),
+    signingTime: new Date("2026-11-01T00:00:00Z"),
   });
   return signed.compact;
 }
@@ -1073,6 +1090,7 @@ describe("creation routes and CLI publish preflight", () => {
         certificatePem: TEST_CERT,
         publicationStore: store,
         inspectorClient: stubInspector("conformant"),
+        clock: SIGNED_CLOCK,
       });
 
       expect(result.success).toBe(false);
@@ -1096,6 +1114,7 @@ describe("creation routes and CLI publish preflight", () => {
         publicationStore: store,
         inspectorClient: stubInspector("failed"),
         inspectorGate: GATE,
+        clock: SIGNED_CLOCK,
       });
 
       expect(result.success).toBe(false);
@@ -1118,6 +1137,7 @@ describe("creation routes and CLI publish preflight", () => {
         certificatePem: TEST_CERT,
         publicationStore: store,
         inspectorClient: stubInspector("conformant"),
+        clock: SIGNED_CLOCK,
       });
 
       expect(result.success, result.success ? "" : result.error).toBe(true);
@@ -1214,6 +1234,337 @@ describe("creation routes and CLI publish preflight", () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       cleanup(root);
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Signed-artifact semantic preflight (review of issue #4, 7179be1)    */
+/* ------------------------------------------------------------------ */
+
+const WALLET_KEY = "eu_test";
+
+/** The three invalid variants the review published successfully. */
+const REVIEW_VARIANTS: readonly [
+  string,
+  (document: LoTEDocument) => void,
+  readonly string[],
+][] = [
+  [
+    "PolicyOrLegalNotice removed",
+    (document) => {
+      delete document.LoTE.ListAndSchemeInformation.PolicyOrLegalNotice;
+    },
+    [
+      "[base.explicit_scheme_information] LoTE.ListAndSchemeInformation.PolicyOrLegalNotice",
+    ],
+  ],
+  [
+    "ServiceStatus and StatusStartingTime added",
+    (document) => {
+      Object.assign(
+        document.LoTE.TrustedEntitiesList![0]!.TrustedEntityServices[0]!
+          .ServiceInformation,
+        {
+          ServiceStatus: "http://uri.etsi.org/19602/ServiceStatus/granted",
+          StatusStartingTime: "2026-01-01T00:00:00Z",
+        },
+      );
+    },
+    [
+      "[profile.service_status_forbidden] LoTE.TrustedEntitiesList[0].TrustedEntityServices[0].ServiceInformation.ServiceStatus",
+      "[profile.service_status_forbidden] LoTE.TrustedEntitiesList[0].TrustedEntityServices[0].ServiceInformation.StatusStartingTime",
+    ],
+  ],
+  [
+    "PointersToOtherLoTE removed",
+    (document) => {
+      delete document.LoTE.ListAndSchemeInformation.PointersToOtherLoTE;
+    },
+    [
+      "[profile.self_pointer] LoTE.ListAndSchemeInformation.PointersToOtherLoTE",
+    ],
+  ],
+];
+
+function findingPrefixes(findings: readonly string[] | undefined): string[] {
+  return (findings ?? []).map((finding) => finding.split(":")[0]!);
+}
+
+describe("signed-artifact semantic preflight", () => {
+  it("publishes the complete control with its local coverage stated", async () => {
+    const dir = tmp("tlp-signed-control-");
+    const store = new PublicationStore({ publicationDir: dir });
+    try {
+      const result = await publishSignedLote({
+        compactJws: await signedWalletLote(),
+        certificatePem: TEST_CERT,
+        publicationStore: store,
+        inspectorClient: null,
+        clock: SIGNED_CLOCK,
+      });
+      expect(result.success, result.success ? "" : result.error).toBe(true);
+      if (!result.success) return;
+      expect(store.getHighestStoredSequence(WALLET_KEY)).toBe(1);
+      expect(result.inspector.summary.status).toBe("unavailable");
+      expect(result.preflight.checked).toEqual(
+        expect.arrayContaining([
+          "base.explicit_scheme_information",
+          "base.freshness",
+          "profile.self_pointer",
+          "profile.service_status_forbidden",
+        ]),
+      );
+      expect(result.preflight.notChecked).toContain("external.trust");
+      expect(result.preflight.checked).not.toContain("profile.no_pointers");
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  for (const [label, mutate, expected] of REVIEW_VARIANTS)
+    it(`refuses the review variant '${label}' with the gate off and no client`, async () => {
+      const dir = tmp("tlp-signed-variant-");
+      const store = new PublicationStore({ publicationDir: dir });
+      try {
+        const result = await publishSignedLote({
+          compactJws: await signedWalletLote(TEST_CERT, mutate),
+          certificatePem: TEST_CERT,
+          publicationStore: store,
+          inspectorClient: null,
+          clock: SIGNED_CLOCK,
+        });
+        expect(result.success).toBe(false);
+        if (result.success) return;
+        expect(result.code).toBe("PROFILE_VALIDATION_FAILED");
+        expect(findingPrefixes(result.findings)).toEqual(expected);
+        expect(store.getHighestStoredSequence(WALLET_KEY)).toBeNull();
+        expect(
+          await store.loadVersionBytes(WALLET_KEY, 1, "manifest"),
+        ).toBeNull();
+        expect(store.readInspectorEvaluation(WALLET_KEY, 1)).toBeNull();
+      } finally {
+        cleanup(dir);
+      }
+    });
+
+  it("refuses the review's original control for its missing Table E.2 contacts", async () => {
+    const dir = tmp("tlp-signed-review-control-");
+    const store = new PublicationStore({ publicationDir: dir });
+    try {
+      const result = await publishSignedLote({
+        compactJws: await signedWalletLote(TEST_CERT, (document) => {
+          const information =
+            document.LoTE.TrustedEntitiesList![0]!.TrustedEntityInformation;
+          information.TEAddress.TEElectronicAddress = [
+            { lang: "en", uriValue: "mailto:trust@provider.example" },
+          ];
+        }),
+        certificatePem: TEST_CERT,
+        publicationStore: store,
+        inspectorClient: null,
+        clock: SIGNED_CLOCK,
+      });
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(result.findings).toEqual([
+        expect.stringContaining("no http(s) web site is published"),
+        expect.stringContaining("no tel: telephone number is published"),
+      ]);
+      expect(findingPrefixes(result.findings)).toEqual([
+        "[profile.entity_contact] LoTE.TrustedEntitiesList[0].TrustedEntityInformation.TEAddress.TEElectronicAddress",
+        "[profile.entity_contact] LoTE.TrustedEntitiesList[0].TrustedEntityInformation.TEAddress.TEElectronicAddress",
+      ]);
+      expect(store.getHighestStoredSequence(WALLET_KEY)).toBeNull();
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it("refuses locally invalid variants whatever the Inspector says or whether it answers", async () => {
+    for (const kind of ["conformant", "unavailable", "incomplete"] as const) {
+      const submitted: unknown[] = [];
+      const dir = tmp("tlp-signed-gated-");
+      const store = new PublicationStore({ publicationDir: dir });
+      try {
+        const result = await publishSignedLote({
+          compactJws: await signedWalletLote(TEST_CERT, REVIEW_VARIANTS[0]![1]),
+          certificatePem: TEST_CERT,
+          publicationStore: store,
+          inspectorClient:
+            kind === "unavailable"
+              ? unavailableInspector()
+              : stubInspector(kind, { submitted }),
+          inspectorGate: GATE,
+          clock: SIGNED_CLOCK,
+        });
+        expect(result.success).toBe(false);
+        if (result.success) return;
+        expect(result.code).toBe("PROFILE_VALIDATION_FAILED");
+        /* The local refusal happens before the Inspector is consulted. */
+        expect(result.inspector).toBeUndefined();
+        expect(submitted).toEqual([]);
+        expect(store.getHighestStoredSequence(WALLET_KEY)).toBeNull();
+      } finally {
+        cleanup(dir);
+      }
+    }
+  });
+
+  it("publishes a valid artifact under the gate when the Inspector is unavailable or incomplete, never as a pass", async () => {
+    for (const [inspector, status] of [
+      [unavailableInspector(), "unavailable"],
+      [stubInspector("incomplete"), "incomplete"],
+    ] as const) {
+      const dir = tmp("tlp-signed-allowed-");
+      const store = new PublicationStore({ publicationDir: dir });
+      try {
+        const result = await publishSignedLote({
+          compactJws: await signedWalletLote(),
+          certificatePem: TEST_CERT,
+          publicationStore: store,
+          inspectorClient: inspector,
+          inspectorGate: GATE,
+          clock: SIGNED_CLOCK,
+        });
+        expect(result.success, result.success ? "" : result.error).toBe(true);
+        if (!result.success) return;
+        expect(result.inspector.summary.assessment?.overall).toBe(status);
+        expect(store.getHighestStoredSequence(WALLET_KEY)).toBe(1);
+      } finally {
+        cleanup(dir);
+      }
+    }
+  });
+
+  it("refuses an expired list even when its issue-to-next-update interval is valid", async () => {
+    const dir = tmp("tlp-signed-expired-");
+    const store = new PublicationStore({ publicationDir: dir });
+    try {
+      const result = await publishSignedLote({
+        compactJws: await signedWalletLote(TEST_CERT, (document) => {
+          document.LoTE.ListAndSchemeInformation.ListIssueDateTime =
+            "2026-08-01T00:00:00Z";
+          document.LoTE.ListAndSchemeInformation.NextUpdate =
+            "2026-12-01T00:00:00Z";
+        }),
+        certificatePem: TEST_CERT,
+        publicationStore: store,
+        inspectorClient: null,
+        clock: SIGNED_CLOCK,
+      });
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(result.findings).toEqual([
+        expect.stringMatching(
+          /^\[base\.freshness\] LoTE\.ListAndSchemeInformation\.NextUpdate: .*the list is expired\.$/,
+        ),
+      ]);
+      expect(store.getHighestStoredSequence(WALLET_KEY)).toBeNull();
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it("refuses a list issued after the publication time", async () => {
+    const dir = tmp("tlp-signed-future-");
+    const store = new PublicationStore({ publicationDir: dir });
+    try {
+      const result = await publishSignedLote({
+        compactJws: await signedWalletLote(),
+        certificatePem: TEST_CERT,
+        publicationStore: store,
+        inspectorClient: null,
+        clock: new Date("2026-10-31T23:59:59Z"),
+      });
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(findingPrefixes(result.findings)).toEqual([
+        "[base.freshness] LoTE.ListAndSchemeInformation.ListIssueDateTime",
+      ]);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it("refuses a contradictory service certificate on the signed route", async () => {
+    const dir = tmp("tlp-signed-contradiction-");
+    const store = new PublicationStore({ publicationDir: dir });
+    try {
+      const result = await publishSignedLote({
+        compactJws: await signedWalletLote(CONTRADICTORY_CERT),
+        certificatePem: TEST_CERT,
+        publicationStore: store,
+        inspectorClient: null,
+        clock: SIGNED_CLOCK,
+      });
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(result.findings).toEqual([
+        expect.stringMatching(
+          /^\[profile\.service_certificate_role\] .*RFC 5280 section 4\.2\.1\.9/,
+        ),
+      ]);
+      expect(store.getHighestStoredSequence(WALLET_KEY)).toBeNull();
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  it("leaves the prior version intact and never recycles a lower sequence", async () => {
+    const dir = tmp("tlp-signed-prior-");
+    const store = new PublicationStore({ publicationDir: dir });
+    const withSequence = (sequence: number) => (document: LoTEDocument) => {
+      document.LoTE.ListAndSchemeInformation.LoTESequenceNumber = sequence;
+    };
+    try {
+      const first = await publishSignedLote({
+        compactJws: await signedWalletLote(TEST_CERT, withSequence(2)),
+        certificatePem: TEST_CERT,
+        publicationStore: store,
+        inspectorClient: null,
+        clock: SIGNED_CLOCK,
+      });
+      expect(first.success, first.success ? "" : first.error).toBe(true);
+      const before = await store.loadVersionBytes(WALLET_KEY, 2, "manifest");
+
+      const invalid = await publishSignedLote({
+        compactJws: await signedWalletLote(TEST_CERT, (document) => {
+          withSequence(3)(document);
+          REVIEW_VARIANTS[2]![1](document);
+        }),
+        certificatePem: TEST_CERT,
+        publicationStore: store,
+        inspectorClient: null,
+        clock: SIGNED_CLOCK,
+      });
+      expect(invalid.success).toBe(false);
+
+      const recycled = await publishSignedLote({
+        compactJws: await signedWalletLote(TEST_CERT, withSequence(1)),
+        certificatePem: TEST_CERT,
+        publicationStore: store,
+        inspectorClient: null,
+        clock: SIGNED_CLOCK,
+      });
+      expect(recycled.success).toBe(false);
+      if (recycled.success) return;
+      expect(findingPrefixes(recycled.findings)).toEqual([
+        "[base.sequence_number] LoTE.ListAndSchemeInformation.LoTESequenceNumber",
+      ]);
+
+      expect(store.getHighestStoredSequence(WALLET_KEY)).toBe(2);
+      expect(
+        await store.loadVersionBytes(WALLET_KEY, 3, "manifest"),
+      ).toBeNull();
+      expect(
+        await store.loadVersionBytes(WALLET_KEY, 1, "manifest"),
+      ).toBeNull();
+      expect(await store.loadVersionBytes(WALLET_KEY, 2, "manifest")).toEqual(
+        before,
+      );
+    } finally {
+      cleanup(dir);
     }
   });
 });

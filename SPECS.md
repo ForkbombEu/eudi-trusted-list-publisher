@@ -613,15 +613,23 @@ assessment blocks; neither is ever recorded as a pass. Broken fixtures skip the
 gate. The default remains post-commit, nonblocking evidence.
 
 The CLI `publish` route runs `publishSignedLote()` from
-`src/core/publication/external-publication.ts`. It applies signature, ETSI schema
-and the Annex rules the signed document can answer: profile recognition, fixed
-territory, status determination approach, allowed service types, freshness,
-service supply points and Annex D/E certificate roles. The compile-time input
-checks performed before an administrative signature cannot be reproduced from a
-pre-signed artifact, because that authoring input is not carried in it; the
-optional Inspector gate is the deeper assessment on that route. A refusal
-returns a stable `code`, the local `findings` and, for a gate refusal, the
-`inspector` evaluation, and writes no version.
+`src/core/publication/external-publication.ts`. After signature and ETSI schema
+it runs `preflightLoteArtifact()` from
+`src/core/publication/lote-artifact-preflight.ts`, the one artifact-level
+semantic/profile preflight for signed TS 119 602 documents. It evaluates every
+base and Annex rule whose values are in the signed document (Table 1 explicit
+presence, date forms, freshness against the publication clock, sequence
+against the target store, country codes, contacts, self pointer, forbidden or
+required service status and history, service types and identifiers, service
+certificate identity and roles). Its requirement-to-check matrix is the
+exported `LOTE_ARTIFACT_REQUIREMENTS`, mirrored in STANDARDS.md. The preflight
+only reads the parsed payload; the exact signed bytes are stored unchanged or
+not at all. A refusal returns `code: PROFILE_VALIDATION_FAILED` with findings
+of the form `[<row id>] <JSON path>: <message>`; a gate refusal returns the
+`inspector` evaluation; neither writes a version. A success returns
+`preflight.checked` and `preflight.notChecked`, so the coverage limit stays
+visible. The optional Inspector gate is independent: a locally invalid
+artifact fails whether it is off, on or unavailable.
 
 A post-commit Inspector-evidence write failure is reported, never hidden. The
 TS 119 602 application service, list creation, TS 119 612 creation and the

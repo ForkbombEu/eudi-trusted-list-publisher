@@ -1,20 +1,21 @@
 /**
  * Publishing an externally signed TS 119 602 artifact.
  *
- * The services build their candidate from authoring input, so they can run the
- * full compile-time profile preflight before signing. This route starts from
- * the signed bytes, where that input is no longer available. It therefore runs
- * the checks that are decidable from the artifact itself — signature, ETSI
- * schema and the profile's Annex rules — and documents the one step it cannot
- * reproduce: the compile-time input validation that the administration routes
- * perform. The optional Inspector gate remains the deeper external check and is
- * applied to the exact signed candidate before the store commit.
+ * The services build their candidate from authoring input, so the compiler
+ * refuses most profile violations before signing. This route starts from the
+ * signed bytes, where that input is no longer available. It therefore runs the
+ * signature and ETSI schema checks and then `preflightLoteArtifact()`, which
+ * evaluates every base and profile rule whose values are present in the signed
+ * document, including freshness against the publication time and the target
+ * store's current sequence. The optional Inspector gate is a separate,
+ * independent external check applied to the exact signed candidate before the
+ * store commit; a locally invalid candidate fails whether the gate is on, off
+ * or unavailable.
  *
  * Nothing is written until the candidate has passed every local check and the
  * configured gate. A refusal leaves no version directory, manifest or sequence
- * behind.
+ * behind, and the signed bytes are never altered or re-signed.
  */
-import { X509Certificate } from "node:crypto";
 import {
   publish,
   PublicationError,
@@ -23,12 +24,9 @@ import {
 import type { PublicationStore } from "./store.js";
 import type { LoTEDocument } from "../model/types.js";
 import {
-  getEnabledProfile,
-  profileForLoTEType,
-  type EnabledProfileFamily,
-  type TrustedEntityProfile,
-} from "../profiles/registry.js";
-import { assessServiceCertificatesRole } from "../authoring/service-certificate-role.js";
+  formatLoteArtifactFinding,
+  preflightLoteArtifact,
+} from "./lote-artifact-preflight.js";
 import {
   InspectorClient,
   unavailableInspectorEvaluation,
@@ -65,166 +63,27 @@ export interface SignedLotePreflightFailure {
   readonly inspector?: InspectorEvaluation;
 }
 
+/**
+ * What the local preflight established for a committed artifact: the rows it
+ * evaluated and the rows that stay outside it. A pass is local and limited to
+ * `checked`; it is not ETSI conformance and says nothing about external trust.
+ */
+export interface SignedLotePreflightCoverage {
+  readonly checked: readonly string[];
+  readonly notChecked: readonly string[];
+}
+
 export type PublishSignedLoteResult =
   | {
       readonly success: true;
       readonly publication: PublicationResult;
       readonly inspector: InspectorEvaluation;
+      readonly preflight: SignedLotePreflightCoverage;
       /** A committed version whose Inspector evidence could not be filed. */
       readonly warning?: string;
       readonly indexWarning?: string;
     }
   | SignedLotePreflightFailure;
-
-function profileFailure(
-  code: string,
-  error: string,
-  findings: readonly string[],
-): SignedLotePreflightFailure {
-  return { success: false, code, error, findings };
-}
-
-function parseCertificate(value: string): X509Certificate | null {
-  try {
-    return new X509Certificate(
-      value.includes("-----BEGIN") ? value : Buffer.from(value, "base64"),
-    );
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Applies the profile registry to a signed LoTE document.
- *
- * This is intentionally the same metadata the compiler uses — LoTEType,
- * fixed territory, status determination approach, allowed service types,
- * certificate roles and freshness — read from the artifact because the
- * authoring input is not available on this route. The two administrative
- * Annex schemas (H and I) remain the structural authority for those families.
- */
-export function assessSignedLoteProfile(
-  document: LoTEDocument,
-): SignedLotePreflightFailure | null {
-  const information = document.LoTE.ListAndSchemeInformation;
-  const loTEType = information.LoTEType ?? "";
-  const found = profileForLoTEType(loTEType);
-  if (!found || !found.enabled)
-    return profileFailure(
-      "PROFILE_NOT_RECOGNISED",
-      `LoTEType '${loTEType}' does not name an implemented TS 119 602 profile.`,
-      [`LoTEType: ${loTEType || "(missing)"}`],
-    );
-
-  const profile = getEnabledProfile(found.family);
-  const family: EnabledProfileFamily = profile.family;
-  const findings: string[] = [];
-  checkProfileMetadata(profile, information, findings);
-
-  const entities = document.LoTE.TrustedEntitiesList ?? [];
-  for (const [entityIndex, entity] of entities.entries()) {
-    for (const [
-      serviceIndex,
-      service,
-    ] of entity.TrustedEntityServices.entries()) {
-      const serviceInformation = service.ServiceInformation;
-      const path = `TrustedEntitiesList[${entityIndex}].TrustedEntityServices[${serviceIndex}]`;
-      const serviceType = serviceInformation.ServiceTypeIdentifier ?? "";
-      if (!profile.allowedServiceTypes.includes(serviceType))
-        findings.push(
-          `${path}.ServiceTypeIdentifier: '${serviceType}' is not allowed for ${profile.label}.`,
-        );
-      if (
-        profile.requiresServiceSupplyPoint &&
-        (serviceInformation.ServiceSupplyPoints ?? []).length === 0
-      )
-        findings.push(
-          `${path}.ServiceSupplyPoints: ${profile.label} services require a machine-processable ServiceSupplyPoint.`,
-        );
-
-      const certificates = (
-        serviceInformation.ServiceDigitalIdentity.X509Certificates ?? []
-      ).flatMap((certificate) => {
-        const parsed = parseCertificate(certificate.val);
-        if (parsed) return [parsed];
-        findings.push(
-          `${path}.ServiceDigitalIdentity: certificate '${certificate.val.slice(0, 24)}…' does not parse as X.509.`,
-        );
-        return [];
-      });
-      if (profile.requiresServiceCertificate && certificates.length === 0)
-        findings.push(
-          `${path}.ServiceDigitalIdentity: ${profile.label} services require an X.509 certificate.`,
-        );
-      const role = assessServiceCertificatesRole(family, certificates);
-      if (role?.outcome === "incompatible")
-        findings.push(`${path}.ServiceDigitalIdentity: ${role.error}`);
-    }
-  }
-
-  if (findings.length > 0)
-    return profileFailure(
-      "PROFILE_VALIDATION_FAILED",
-      `Annex profile validation failed: ${findings.join("; ")}`,
-      findings,
-    );
-  return null;
-}
-
-function checkProfileMetadata(
-  profile: TrustedEntityProfile,
-  information: LoTEDocument["LoTE"]["ListAndSchemeInformation"],
-  findings: string[],
-): void {
-  if (
-    profile.statusDeterminationApproach &&
-    information.StatusDeterminationApproach !==
-      profile.statusDeterminationApproach
-  )
-    findings.push(
-      `StatusDeterminationApproach: expected '${profile.statusDeterminationApproach}', found '${information.StatusDeterminationApproach ?? "(missing)"}'.`,
-    );
-  if (
-    profile.fixedSchemeTerritory &&
-    information.SchemeTerritory !== profile.fixedSchemeTerritory
-  )
-    findings.push(
-      `SchemeTerritory: ${profile.label} fixes it at '${profile.fixedSchemeTerritory}', found '${information.SchemeTerritory ?? "(missing)"}'.`,
-    );
-  if (profile.maxNextUpdateMonths !== undefined) {
-    const issue = new Date(information.ListIssueDateTime);
-    const next = new Date(information.NextUpdate);
-    if (Number.isFinite(issue.getTime()) && Number.isFinite(next.getTime())) {
-      const latest = new Date(issue);
-      latest.setUTCMonth(latest.getUTCMonth() + profile.maxNextUpdateMonths);
-      if (next > latest)
-        findings.push(
-          `NextUpdate: ${profile.label} requires it within ${profile.maxNextUpdateMonths} months of ListIssueDateTime.`,
-        );
-    }
-  }
-  if (profile.historicalInformationPeriod !== undefined) {
-    if (
-      information.HistoricalInformationPeriod !==
-      profile.historicalInformationPeriod
-    )
-      findings.push(
-        `HistoricalInformationPeriod: ${profile.label} fixes it at ${profile.historicalInformationPeriod}, found '${information.HistoricalInformationPeriod ?? "(missing)"}'.`,
-      );
-  } else if (information.HistoricalInformationPeriod !== undefined) {
-    findings.push(
-      `HistoricalInformationPeriod: ${profile.label} does not publish this component.`,
-    );
-  }
-  if (
-    profile.minimumSchemeInformationUris !== undefined &&
-    (information.SchemeInformationURI ?? []).length <
-      profile.minimumSchemeInformationUris
-  )
-    findings.push(
-      `SchemeInformationURI: ${profile.label} requires at least ${profile.minimumSchemeInformationUris} values.`,
-    );
-}
 
 function inspectorRequest(
   compactJws: string,
@@ -252,12 +111,13 @@ export async function publishSignedLote(
   options: PublishSignedLoteOptions,
 ): Promise<PublishSignedLoteResult> {
   const compactJws = options.compactJws.trim();
+  const clock = options.clock ?? new Date();
   let publication: PublicationResult;
   try {
     publication = await publish({
       compactJws,
       certificatePem: options.certificatePem,
-      ...(options.clock ? { clock: options.clock } : {}),
+      clock,
     });
   } catch (error) {
     if (error instanceof PublicationError)
@@ -274,9 +134,27 @@ export async function publishSignedLote(
     };
   }
 
+  /*
+    The parsed payload is read only: a candidate that fails is refused as
+    signed, never repaired and re-signed to pass.
+  */
   const document = JSON.parse(publication.loteJson) as LoTEDocument;
-  const profileFindings = assessSignedLoteProfile(document);
-  if (profileFindings) return profileFindings;
+  const preflight = preflightLoteArtifact(document, {
+    clock,
+    signingCertificatePem: options.certificatePem,
+    highestStoredSequence: options.publicationStore.getHighestStoredSequence(
+      publication.listKey,
+    ),
+  });
+  if (preflight.findings.length > 0) {
+    const findings = preflight.findings.map(formatLoteArtifactFinding);
+    return {
+      success: false,
+      code: "PROFILE_VALIDATION_FAILED",
+      error: `Local artifact preflight failed: ${findings.join("; ")}`,
+      findings,
+    };
+  }
 
   const client =
     options.inspectorClient === undefined
@@ -330,6 +208,7 @@ export async function publishSignedLote(
     success: true,
     publication,
     inspector,
+    preflight: { checked: preflight.checked, notChecked: preflight.notChecked },
     ...(warning ? { warning } : {}),
     ...(storeResult.indexWarning
       ? { indexWarning: storeResult.indexWarning }

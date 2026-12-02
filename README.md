@@ -734,16 +734,21 @@ first and never depends on a network service.
 
 `trusted-list-publisher publish` applies the same order to an externally signed
 Compact JAdES artifact: signature verification, the pinned ETSI schema (and the
-pinned Annex H/I profile schemas), then the Annex rules that are decidable from
-the signed document itself — `LoTEType`, fixed territory, status determination
-approach, allowed service types, freshness, service supply points and the
-Annex D/E certificate roles. It cannot repeat the compile-time input checks the
-administration routes run before signing, because the authoring input is not
-part of a pre-signed artifact; the Inspector gate covers the remaining profile
-assessment. The command accepts the same `--inspector-url`,
-`--inspector-gate`, `--inspector-gate-unavailable` and
+pinned Annex H/I profile schemas), then the artifact preflight, which checks
+every TS 119 602 base and Annex rule whose values are in the signed document —
+explicit scheme information including `PolicyOrLegalNotice`, freshness against
+the current time (an expired `NextUpdate` is refused), the store's current
+sequence, country codes, entity contacts, the self pointer, forbidden or
+required service status and history, service identifiers and the service
+certificate identity and Annex D/E roles. A locally invalid artifact is refused
+whatever the Inspector gate setting. The command accepts the same
+`--inspector-url`, `--inspector-gate`, `--inspector-gate-unavailable` and
 `--inspector-gate-incomplete` options as `serve`. A refusal writes nothing and
-reports `code`, `findings` and the gate `inspector` evaluation.
+reports `code`, `findings` (`[<rule>] <path>: <message>`) and the gate
+`inspector` evaluation; a success prints `localPreflight` with the rules it
+checked and those it did not (`external.trust` among them). A local pass is not
+an ETSI conformance claim. The `compile` input may now carry `scheme.policyUri`
+and `scheme.selfPointerCertificates`, which a publishable Annex D–G list needs.
 
 When a publication or creation succeeds but its `inspector.json` cannot be
 written, the result carries a `warning` saying the version will read as
