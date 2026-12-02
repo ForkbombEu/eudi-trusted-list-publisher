@@ -238,6 +238,8 @@ describe("Annex I Registrars and Registers", () => {
         new AuthoringStore({ authoringDir: join(root, "authoring") }),
         publicationStore,
         signingConfig(),
+        undefined,
+        null,
       );
       const app = service.createApp("eu_test", applicant(), FAMILY);
       expect(service.approve(app.id).success).toBe(true);

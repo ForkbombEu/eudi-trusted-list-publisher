@@ -163,7 +163,7 @@ npm run build     — TypeScript compilation
 npm run format    — Prettier formatting
 npm run lint      — TypeScript type-checking + lint:design
 npm run lint:design — validate DESIGN.md
-npm run test      — vitest test suite
+npm run test      — local vitest suite; non-loopback network is refused
 ```
 
 ## Production and Docker execution
@@ -186,6 +186,8 @@ Not implemented in this slice.
 ## Repository-specific constraints
 
 - No network access during schema validation (vendored schemas)
+- No non-loopback network access from `npm test`; `test/setup/network-guard.ts`
+  fails any such `fetch` or `node:http`/`node:https` request
 - No private keys committed
 - No pushing without explicit approval
 - Conventional Commits with `reason` and `prompt`
@@ -1152,5 +1154,13 @@ API accept any one-through-all subset.
 
 `npm run fixtures:generate` generates both suites offline. `npm run
 fixtures:verify` generates them and validates every fixture against the live
-Trust Inspector, failing closed. `npm test` contacts nothing: a server created
-without `inspectorBaseUrl` has no Inspector client at all.
+Trust Inspector, failing closed. `npm test` is local-only and enforces it:
+`test/setup/network-guard.ts` fails any `fetch` or `node:http`/`node:https`
+request to a non-loopback host, even when production code catches the error.
+Loopback stays real for tests that start their own server. Unit and local
+integration tests inject `null` (no Inspector) or a controlled client with an
+injected `fetchImpl`; a server created without `inspectorBaseUrl` has no
+Inspector client at all. Explicit live smoke tests are separate and require
+both `TLP_ALLOW_LIVE_NETWORK=1` and the external host in
+`TLP_ALLOWED_NETWORK_HOSTS` (comma separated); the guard fails closed, so the
+flag alone permits nothing.

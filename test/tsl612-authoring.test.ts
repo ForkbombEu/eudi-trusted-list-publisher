@@ -164,6 +164,7 @@ function harness(): Harness {
     applications: new TslApplicationStore({ applicationsDir: applications }),
     store,
     trustedListConfig: (listKey) => configs.get(listKey),
+    inspector: null,
   });
   const reader = new PublicationReader(
     new PublicationStore({ publicationDir: publications }),

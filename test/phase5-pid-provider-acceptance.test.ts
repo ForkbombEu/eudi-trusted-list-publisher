@@ -277,6 +277,9 @@ describe("Phase 5 PID Provider acceptance", () => {
     const service = new ApplicationService(
       store,
       new PublicationStore({ publicationDir: tmpDir() }),
+      undefined,
+      undefined,
+      null,
     );
     const valid = parseAndValidateSubmission(
       pidFields("https://pid.example/persist"),
@@ -396,12 +399,18 @@ describe("Phase 5 PID Provider acceptance", () => {
 
     const publicationStore = new PublicationStore({ publicationDir: tmpDir() });
     const authoringStore = new AuthoringStore({ authoringDir: tmpDir() });
-    const service = new ApplicationService(authoringStore, publicationStore, {
-      lists: [
-        signingEntry("wallet_list", "wallet-providers"),
-        signingEntry("eu_pid_authority", "pid-providers"),
-      ],
-    });
+    const service = new ApplicationService(
+      authoringStore,
+      publicationStore,
+      {
+        lists: [
+          signingEntry("wallet_list", "wallet-providers"),
+          signingEntry("eu_pid_authority", "pid-providers"),
+        ],
+      },
+      undefined,
+      null,
+    );
     const pid = createPidApplication(service, "https://pid.example/mismatch");
     const walletSubmission = parseAndValidateSubmission(
       walletFields("https://wallet.example/mismatch", "eu_pid_authority"),
@@ -429,6 +438,8 @@ describe("Phase 5 PID Provider acceptance", () => {
       authoringStore,
       publicationStore,
       config,
+      undefined,
+      null,
     );
     const first = createPidApplication(service, "https://pid.example/first");
     const second = createPidApplication(service, "https://pid.example/second");
@@ -479,9 +490,15 @@ describe("Phase 5 PID Provider acceptance", () => {
 
     const walletStore = new PublicationStore({ publicationDir: tmpDir() });
     const walletAuthoring = new AuthoringStore({ authoringDir: tmpDir() });
-    const walletService = new ApplicationService(walletAuthoring, walletStore, {
-      lists: [signingEntry("eu_wallet_authority", "wallet-providers")],
-    });
+    const walletService = new ApplicationService(
+      walletAuthoring,
+      walletStore,
+      {
+        lists: [signingEntry("eu_wallet_authority", "wallet-providers")],
+      },
+      undefined,
+      null,
+    );
     const walletSubmission = parseAndValidateSubmission(
       walletFields("https://wallet.example/stored", "eu_wallet_authority"),
       "eu_wallet_authority",
@@ -507,6 +524,8 @@ describe("Phase 5 PID Provider acceptance", () => {
       new AuthoringStore({ authoringDir: tmpDir() }),
       walletStore,
       { lists: [signingEntry("eu_wallet_authority", "pid-providers")] },
+      undefined,
+      null,
     );
     const conflictingPid = createPidApplication(
       pidService,

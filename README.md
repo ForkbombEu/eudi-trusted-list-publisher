@@ -256,7 +256,7 @@ From `mise.toml` and `package.json`:
 - **Node.js 24** (`"engines": { "node": ">=24.0.0" }`)
 - **npm 11.19.0**
 - **Task 3.52.0** — optional; a thin wrapper over the npm scripts
-- **OpenSSL** on `PATH` — used to generate signing material and fixture
+- **OpenSSL 3.x** on `PATH` — used to generate signing material and fixture
   certificates. Without it those features report that they are unavailable
   rather than failing silently.
 
@@ -635,7 +635,7 @@ npm run format          # Prettier, writes
 npm run format:check    # Prettier, checks
 npm run lint            # tsc --noEmit, then the DESIGN.md linter
 npm run build           # tsc, then copy the pinned XML schemas into dist/
-npm test                # the whole offline suite; contacts no external service
+npm test                # local suite; non-loopback network is refused by the guard
 npm run fixtures:generate   # generate both TS 119 612 fixture suites, offline
 npm run fixtures:verify     # generate them and validate them live
 node dist/src/cli/main.js audit-certificate-roles  # read-only PID/Wallet role audit
@@ -679,9 +679,27 @@ evaluation checks run when `HITL/WP4-LoTE_evaluation.json` is available locally.
 
 #### Testing rules
 
-- **Ordinary tests must not contact an external service.** Use a stub `fetch`,
-  or no Inspector client at all. A server created without `inspectorBaseUrl` has
-  no Inspector client, so no test can upload an artifact even by accident.
+- **Ordinary tests must not contact an external service, and the suite enforces
+  it.** `test/setup/network-guard.ts` is registered as a Vitest setup file: any
+  `fetch` or `node:http`/`node:https` request to a non-loopback host fails the
+  test, even when production code catches the transport error. Loopback
+  (`localhost`, `127.0.0.0/8`, `::1`) stays real, so tests that start their own
+  server keep exercising the HTTP path.
+- Unit and local integration tests inject `null` (no Inspector) or a controlled
+  `InspectorClient` with an injected `fetchImpl`; they never rely on the default
+  external client. A server created without `inspectorBaseUrl` has no Inspector
+  client.
+- Explicit live smoke tests are opt-in and are not part of `npm test`. They
+  require both `TLP_ALLOW_LIVE_NETWORK=1` and the external host named in
+  `TLP_ALLOWED_NETWORK_HOSTS` (comma separated). The guard fails closed: the
+  flag alone allows nothing. `npm run fixtures:verify` and
+  `node scripts/verify-tsl612-acceptance.mjs` are such explicit runs; they are
+  outside Vitest and are not affected by the guard.
+- Certificate fixtures are generated with the OpenSSL on `PATH` from an
+  explicit configuration section. A negative fixture that must lack an
+  extension says so (`subjectKeyIdentifier=none`) instead of relying on the
+  issuer's defaults, and asserts the extension is absent before checking the
+  validator.
 - A test that publishes uses a temporary directory.
 - Assert the recorded evidence rather than the wording of a message, wherever
   the evidence exists.

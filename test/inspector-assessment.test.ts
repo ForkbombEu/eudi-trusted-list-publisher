@@ -560,6 +560,38 @@ describe("Inspector client assessment", () => {
       expect(evaluation.summary.assessment?.overall).toBe("unavailable");
     }
   });
+
+  it("aborts a slow request and reports unavailable", async () => {
+    let calls = 0;
+    const client = new InspectorClient({
+      baseUrl: inspectorBaseUrl,
+      timeoutMs: 20,
+      now: () => new Date(evaluatedAt),
+      fetchImpl: ((_input: unknown, init: RequestInit | undefined) => {
+        calls += 1;
+        const { promise, reject } = Promise.withResolvers<Response>();
+        const signal = init?.signal;
+        if (!signal) {
+          reject(new Error("the client did not supply an abort signal"));
+          return promise;
+        }
+        signal.addEventListener(
+          "abort",
+          () => reject(new Error("request aborted by timeout")),
+          { once: true },
+        );
+        return promise;
+      }) as unknown as typeof fetch,
+    });
+    const evaluation = await client.assess({
+      compactJades: "a.b.c",
+      source: "test",
+    });
+    expect(calls).toBe(1);
+    expect(evaluation.summary.status).toBe("unavailable");
+    expect(evaluation.summary.error).toContain("request aborted by timeout");
+    expect(evaluation.report).toBeUndefined();
+  });
 });
 
 describe("TS 119 612 stored reports", () => {

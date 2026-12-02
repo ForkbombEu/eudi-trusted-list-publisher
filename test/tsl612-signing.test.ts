@@ -11,6 +11,7 @@ import {
   verifyTrustedList,
 } from "../src/core/tsl612/sign.js";
 import { checkTrustedListSigningCertificate } from "../src/core/tsl612/signing-certificate.js";
+import { readCertificateExtension } from "../src/core/model/x509-extensions.js";
 import type { TrustedListInput } from "../src/core/tsl612/model.js";
 import {
   EU_LOTL_LOCATION,
@@ -80,52 +81,9 @@ function generate(
   };
 }
 
-/** A v1 certificate: no extensions at all, which OpenSSL will not add to one. */
-function generateV1(name: string): Material {
-  const keyPath = join(directory, `${name}.key`);
-  const csrPath = join(directory, `${name}.csr`);
-  const certPath = join(directory, `${name}.crt`);
-  const configPath = join(directory, `${name}.cnf`);
-  writeFileSync(
-    configPath,
-    `[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nC=${TERRITORY}\nO=${OPERATOR}\nCN=${name}\n`,
-  );
-  execFileSync("openssl", [
-    "genpkey",
-    "-out",
-    keyPath,
-    "-algorithm",
-    "EC",
-    "-pkeyopt",
-    "ec_paramgen_curve:P-256",
-  ]);
-  execFileSync("openssl", [
-    "req",
-    "-new",
-    "-key",
-    keyPath,
-    "-out",
-    csrPath,
-    "-config",
-    configPath,
-  ]);
-  execFileSync("openssl", [
-    "x509",
-    "-req",
-    "-in",
-    csrPath,
-    "-signkey",
-    keyPath,
-    "-out",
-    certPath,
-    "-days",
-    "365",
-  ]);
-  return {
-    key: readFileSync(keyPath, "utf-8"),
-    certificate: readFileSync(certPath, "utf-8"),
-  };
-}
+/* DER contents of the extension OIDs this suite targets. */
+const OID_SUBJECT_KEY_IDENTIFIER = Buffer.from([0x55, 0x1d, 0x0e]);
+const OID_KEY_USAGE = Buffer.from([0x55, 0x1d, 0x0f]);
 
 const CONFORMING_EXTENSIONS =
   "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,nonRepudiation\nsubjectKeyIdentifier=hash\n";
@@ -206,11 +164,13 @@ function trustedList(sequenceNumber = 1): TrustedListInput {
 
 describe("Trusted List Scheme Operator certificate profile", () => {
   it("accepts a conforming certificate", () => {
+    const certificate = new X509Certificate(conforming.certificate);
     expect(
-      checkTrustedListSigningCertificate(
-        new X509Certificate(conforming.certificate),
-        expectation(),
-      ),
+      readCertificateExtension(certificate, OID_SUBJECT_KEY_IDENTIFIER),
+    ).not.toBeNull();
+    expect(readCertificateExtension(certificate, OID_KEY_USAGE)).not.toBeNull();
+    expect(
+      checkTrustedListSigningCertificate(certificate, expectation()),
     ).toEqual([]);
   });
 
@@ -243,17 +203,30 @@ describe("Trusted List Scheme Operator certificate profile", () => {
   });
 
   /*
-    OpenSSL 3 adds a SubjectKeyIdentifier to every v3 certificate it issues, so
-    a certificate without one has to be a v1 certificate — which carries no
-    extensions at all, and therefore also exercises the absent-keyUsage branch.
+    OpenSSL adds a SubjectKeyIdentifier to issued certificates by default,
+    even when the extension section does not name it. `subjectKeyIdentifier=none`
+    suppresses that default, so the fixture lacks exactly one targeted
+    extension while keeping the conforming keyUsage. The assertion before the
+    validator call is what makes the negative case deterministic across
+    OpenSSL builds.
   */
-  it("requires a SubjectKeyIdentifier and a keyUsage", () => {
+  it("requires a SubjectKeyIdentifier", () => {
+    const certificate = new X509Certificate(
+      generate(
+        "no-subject-key-identifier",
+        "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,nonRepudiation\nsubjectKeyIdentifier=none\n",
+      ).certificate,
+    );
+    expect(
+      readCertificateExtension(certificate, OID_SUBJECT_KEY_IDENTIFIER),
+    ).toBeNull();
+    expect(readCertificateExtension(certificate, OID_KEY_USAGE)).not.toBeNull();
     const findings = checkTrustedListSigningCertificate(
-      new X509Certificate(generateV1("no-extensions").certificate),
+      certificate,
       expectation(),
     );
     expect(findings.join(" ")).toContain("SubjectKeyIdentifier");
-    expect(findings.join(" ")).toContain("keyUsage");
+    expect(findings.join(" ")).not.toContain("keyUsage");
   });
 
   it("rejects a key usage beyond digitalSignature and contentCommitment", () => {
@@ -283,12 +256,18 @@ describe("Trusted List Scheme Operator certificate profile", () => {
   });
 
   it("requires a keyUsage extension", () => {
-    const none = generate(
-      "no-usage",
-      "basicConstraints=critical,CA:FALSE\nsubjectKeyIdentifier=hash\n",
+    const certificate = new X509Certificate(
+      generate(
+        "no-usage",
+        "basicConstraints=critical,CA:FALSE\nsubjectKeyIdentifier=hash\n",
+      ).certificate,
     );
+    expect(readCertificateExtension(certificate, OID_KEY_USAGE)).toBeNull();
+    expect(
+      readCertificateExtension(certificate, OID_SUBJECT_KEY_IDENTIFIER),
+    ).not.toBeNull();
     const findings = checkTrustedListSigningCertificate(
-      new X509Certificate(none.certificate),
+      certificate,
       expectation(),
     );
     expect(findings.join(" ")).toContain("keyUsage");

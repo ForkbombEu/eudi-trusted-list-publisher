@@ -1848,6 +1848,8 @@ describe("Preview and publication consistency", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
 
     const clock = new Date("2026-12-15T12:00:00Z");
@@ -1964,6 +1966,8 @@ describe("Preview and publication consistency", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
 
     const app: any = {
@@ -2355,6 +2359,8 @@ describe("Real preview/publication equivalence", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
 
     const clock = new Date("2026-12-15T12:00:00Z");
@@ -2409,13 +2415,13 @@ describe("Real preview/publication equivalence", () => {
     const lote = JSON.parse(loteBytes!);
     const info = lote.LoTE.ListAndSchemeInformation;
 
-    // Timestamps must be exactly the injected clock and clock + 180 days
+    // Timestamps must be exactly the injected clock and clock + 6 calendar months
     /*
       clause 6.1.3 forbids the fractional seconds Date.toISOString() emits, so
       the published values are the same instants in the strict UTC form.
     */
     expect(info.ListIssueDateTime).toBe("2026-12-15T12:00:00Z");
-    expect(info.NextUpdate).toBe("2027-06-13T12:00:00Z");
+    expect(info.NextUpdate).toBe("2027-06-15T12:00:00Z");
     expect(info.LoTESequenceNumber).toBe(seq);
 
     // Entity name and service data must match the applicant data
@@ -2516,6 +2522,8 @@ describe("ApplicationService transition tests", () => {
         authoringStore,
         pubStore,
         signingConfig,
+        undefined,
+        null,
       );
 
       const applicantData = {
@@ -2656,6 +2664,8 @@ describe("Phase 3 closeout: deep-compare preview vs published", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
 
     const fixedClock = new Date("2026-12-15T12:00:00Z");
@@ -2806,6 +2816,8 @@ describe("Phase 4: cumulative list composition", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
 
     const app = makeApp(authoringStore, "A");
@@ -2874,6 +2886,8 @@ describe("Phase 4: cumulative list composition", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
 
     const a = makeApp(authoringStore, "A");
@@ -2946,6 +2960,8 @@ describe("Phase 4: cumulative list composition", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
 
     const a = makeApp(authoringStore, "A", "https://a.svc");
@@ -3040,6 +3056,8 @@ describe("Phase 4: cumulative list composition", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
 
     const a = makeApp(
@@ -3132,6 +3150,8 @@ describe("Phase 4: cumulative list composition", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
 
     const a = makeApp(authoringStore, "A", "https://dup.svc");
@@ -3199,6 +3219,8 @@ describe("Phase 4: cumulative list composition", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
 
     const a = makeApp(authoringStore, "A", "https://corrupt.svc");
@@ -3274,6 +3296,8 @@ describe("Phase 4: cumulative list composition", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
 
     const a = makeApp(authoringStore, "A", "https://prev.svc");
@@ -3377,6 +3401,8 @@ describe("Phase 4 repair: corrupt-latest fail-closed", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
 
     // Publish healthy v1
@@ -3518,6 +3544,8 @@ describe("Phase 4 repair: reconciliation", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
 
     const a = makeApp(authoringStore, "A", "https://rec.svc");
@@ -3586,6 +3614,8 @@ describe("Phase 4 repair: reconciliation", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
 
     // Publish entity with two services
@@ -3688,6 +3718,8 @@ describe("Phase 4: real deep equality", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
     const clock = new Date("2026-12-15T12:00:00Z");
     const a = makeApp(authoringStore, "A", "https://de1.svc");
@@ -3761,6 +3793,8 @@ describe("Phase 4: concurrency", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
     const apps = [
       makeApp(authoringStore, "A", "https://c-a.svc"),
@@ -3858,6 +3892,8 @@ describe("Phase 4: concurrency", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
     const a = makeApp(
       authoringStore,
@@ -3945,6 +3981,8 @@ describe("Legacy Phase 4 cumulative smoke coverage", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
     const a = makeApp(authoringStore, "AddrA", "https://adr-a.svc");
     const b = makeApp(authoringStore, "AddrB", "https://adr-b.svc");
@@ -4012,6 +4050,8 @@ describe("Legacy Phase 4 cumulative smoke coverage", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
     const apps = [
       makeApp(authoringStore, "S1", "https://sq1.svc"),
@@ -4079,6 +4119,8 @@ describe("Legacy Phase 4 negative smoke coverage", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
     const app = makeAppMulti(authoringStore, "Dup", [
       "https://dup.svc",
@@ -4139,6 +4181,8 @@ describe("Legacy Phase 4 negative smoke coverage", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
     const a = makeApp(authoringStore, "A", "https://sp-a.svc");
     const b = makeApp(authoringStore, "B", "https://sp-b.svc");
@@ -4203,6 +4247,8 @@ describe("Legacy Phase 4 negative smoke coverage", () => {
       authoringStore,
       pubStore,
       signingConfig,
+      undefined,
+      null,
     );
     const a = makeApp(authoringStore, "A", "https://nopub.svc");
     authoringStore.save(a);
@@ -4223,7 +4269,13 @@ describe("Legacy Phase 4 negative smoke coverage", () => {
       authDir = tmpDir();
     const pubStore = new PublicationStore({ publicationDir: pubDir });
     const authoringStore = new AuthoringStore({ authoringDir: authDir });
-    const service = new ApplicationService(authoringStore, pubStore, null);
+    const service = new ApplicationService(
+      authoringStore,
+      pubStore,
+      null,
+      undefined,
+      null,
+    );
     const a = makeApp(authoringStore, "A", "https://nosig.svc");
     a.state = "approved";
     a.approvedAt = new Date().toISOString();
@@ -4282,7 +4334,7 @@ describe("Legacy overlapping same-list concurrency smoke", () => {
       ).loadSigningConfig(cfgPath);
       const as = new AuthoringStore({ authoringDir: authDir });
       const ps = new PublicationStore({ publicationDir: pubDir });
-      const svc = new ApplicationService(as, ps, sc);
+      const svc = new ApplicationService(as, ps, sc, undefined, null);
       try {
         const A = makeApp(as, "A", `https://lock.test/a/${iter}`);
         const B = makeApp(as, "B", `https://lock.test/b/${iter}`);
@@ -4373,7 +4425,7 @@ describe("Legacy preparation-failure queue smoke", () => {
       ).loadSigningConfig(cfgPath);
       const as = new AuthoringStore({ authoringDir: authDir });
       const ps = new PublicationStore({ publicationDir: pubDir });
-      const svc = new ApplicationService(as, ps, sc);
+      const svc = new ApplicationService(as, ps, sc, undefined, null);
       try {
         const A = makeApp(as, "A", `https://lock2.test/a/${iter}`);
         as.save(A);
@@ -4453,7 +4505,7 @@ describe("LOSSLESS: StateOrProvince survives", () => {
     ).loadSigningConfig(cfgPath);
     const ps = new PublicationStore({ publicationDir: pubDir });
     const as = new AuthoringStore({ authoringDir: authDir });
-    const svc = new ApplicationService(as, ps, sc);
+    const svc = new ApplicationService(as, ps, sc, undefined, null);
     try {
       const richInput: any = {
         schemeOperator: {
@@ -4576,7 +4628,7 @@ describe("PARTIAL-1: Structured partial-commit", () => {
     ).loadSigningConfig(cfgPath);
     const ps = new PublicationStore({ publicationDir: pubDir });
     const as = new AuthoringStore({ authoringDir: authDir });
-    const svc = new ApplicationService(as, ps, sc);
+    const svc = new ApplicationService(as, ps, sc, undefined, null);
     try {
       const A = makeApp(as, "A", "https://pr-a.svc");
       as.save(A);
@@ -4676,7 +4728,7 @@ describe("Legacy runtime uniqueness and corruption smoke", () => {
     ).loadSigningConfig(cfgPath);
     const as = new AuthoringStore({ authoringDir: authDir });
     const ps = new PublicationStore({ publicationDir: pubDir });
-    const svc = new ApplicationService(as, ps, sc);
+    const svc = new ApplicationService(as, ps, sc, undefined, null);
     try {
       const A = makeApp(as, "A", "https://uid.svc", "eu_test_authority");
       const B = makeApp(as, "B", "https://uid.svc", "eu_other_authority");
@@ -4733,7 +4785,7 @@ describe("Legacy runtime uniqueness and corruption smoke", () => {
     ).loadSigningConfig(cfgPath);
     const as = new AuthoringStore({ authoringDir: authDir });
     const ps = new PublicationStore({ publicationDir: pubDir });
-    const svc = new ApplicationService(as, ps, sc);
+    const svc = new ApplicationService(as, ps, sc, undefined, null);
     try {
       const A = makeApp(as, "SN", "https://sna.svc");
       const B = makeApp(as, "SN", "https://snb.svc");
@@ -4794,7 +4846,7 @@ describe("Legacy runtime uniqueness and corruption smoke", () => {
     ).loadSigningConfig(cfgPath);
     const as = new AuthoringStore({ authoringDir: authDir });
     const ps = new PublicationStore({ publicationDir: pubDir });
-    const svc = new ApplicationService(as, ps, sc);
+    const svc = new ApplicationService(as, ps, sc, undefined, null);
     try {
       const mA = makeAppMulti(as, "MA", ["https://ux.svc", "https://uy.svc"]);
       as.save(mA);
@@ -4857,7 +4909,7 @@ describe("Legacy runtime uniqueness and corruption smoke", () => {
       as.save(A);
       // First publish with real store
       const psReal = new PublicationStore({ publicationDir: pubDir });
-      const svcReal = new ApplicationService(as, psReal, sc);
+      const svcReal = new ApplicationService(as, psReal, sc, undefined, null);
       const rA = await svcReal.publishApplication(A.id);
       expect(rA.success).toBe(true);
 
@@ -4956,7 +5008,7 @@ describe("Legacy runtime uniqueness and corruption smoke", () => {
     ).loadSigningConfig(cfgPath);
     const ps = new PublicationStore({ publicationDir: pubDir });
     const as = new AuthoringStore({ authoringDir: authDir });
-    const svc = new ApplicationService(as, ps, sc);
+    const svc = new ApplicationService(as, ps, sc, undefined, null);
     try {
       const A = makeApp(as, "A", "https://chx-a.svc");
       as.save(A);

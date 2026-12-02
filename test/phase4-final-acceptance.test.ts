@@ -249,6 +249,8 @@ function createHarness(
     authoringStore,
     publicationStore,
     signingConfig,
+    undefined,
+    null,
   );
   return {
     authoringDir,
