@@ -2,6 +2,7 @@ import { X509Certificate } from "node:crypto";
 import {
   readCertificateExtension,
   readDerElement,
+  readDerSequence,
 } from "../model/x509-extensions.js";
 import type { EnabledProfileFamily } from "../profiles/registry.js";
 
@@ -25,6 +26,7 @@ export type ServiceCertificateRoleName =
   | "direct_signing"
   | "direct_signing_and_issuing_ca"
   | "issuing_ca"
+  | "inconsistent_extensions"
   | "other"
   | "not_established";
 
@@ -106,7 +108,21 @@ const KEY_USAGE_NAMES: readonly string[] = Object.freeze([
 
 /** id-ce-keyUsage, 2.5.29.15. */
 const OID_KEY_USAGE = Buffer.from([0x55, 0x1d, 0x0f]);
+/** id-ce-basicConstraints, 2.5.29.19. */
+const OID_BASIC_CONSTRAINTS = Buffer.from([0x55, 0x1d, 0x13]);
 const TAG_BIT_STRING = 0x03;
+const TAG_BOOLEAN = 0x01;
+const TAG_INTEGER = 0x02;
+const TAG_SEQUENCE = 0x30;
+
+/**
+ * RFC 5280 section 4.2.1.9 (restated in 4.2.1.3): when the cA boolean is not
+ * asserted, the keyCertSign bit MUST NOT be asserted. An absent
+ * BasicConstraints extension does not assert cA either. This is an intrinsic
+ * certificate rule, checked before any profile role is chosen.
+ */
+const RFC5280_KEY_CERT_SIGN_RULE =
+  "RFC 5280 section 4.2.1.9: if the cA boolean is not asserted, the keyCertSign bit in the KeyUsage extension MUST NOT be asserted.";
 
 export interface CertificateKeyUsageObservation {
   /** True when the certificate carries a KeyUsage extension. */
@@ -142,16 +158,70 @@ export function readCertificateKeyUsage(
   return { present: true, usages, malformed: false };
 }
 
+export interface CertificateBasicConstraintsObservation {
+  /** True when the certificate carries a BasicConstraints extension. */
+  present: boolean;
+  /** The decoded cA boolean; false when absent or malformed. */
+  ca: boolean;
+  /** True when the extension exists but cannot be decoded. */
+  malformed: boolean;
+}
+
+/**
+ * Reads BasicConstraints with the same DER reader as KeyUsage, so an absent
+ * extension, an explicit CA=false and an undecodable extension stay distinct.
+ */
+export function readCertificateBasicConstraints(
+  certificate: X509Certificate,
+): CertificateBasicConstraintsObservation {
+  const extension = readCertificateExtension(
+    certificate,
+    OID_BASIC_CONSTRAINTS,
+  );
+  if (!extension) return { present: false, ca: false, malformed: false };
+  const sequence = readDerElement(extension.value, 0);
+  if (
+    !sequence ||
+    sequence.tag !== TAG_SEQUENCE ||
+    sequence.end !== extension.value.length
+  )
+    return { present: true, ca: false, malformed: true };
+  const members = readDerSequence(sequence.contents);
+  if (members.length === 0 && sequence.contents.length > 0)
+    return { present: true, ca: false, malformed: true };
+  let ca = false;
+  let next = 0;
+  const first = members[0];
+  if (first?.tag === TAG_BOOLEAN) {
+    if (first.contents.length !== 1)
+      return { present: true, ca: false, malformed: true };
+    ca = first.contents[0] !== 0;
+    next = 1;
+  }
+  const rest = members.slice(next);
+  if (rest.length > 1 || (rest[0] && rest[0].tag !== TAG_INTEGER))
+    return { present: true, ca: false, malformed: true };
+  return { present: true, ca, malformed: false };
+}
+
 export interface ServiceCertificateRoleObservation {
   readonly fingerprintSha256: string;
   readonly subject: string;
   readonly commonName: string | null;
   readonly issuer: string;
   readonly serialNumber: string;
+  /** The decoded BasicConstraints cA boolean; false when absent. */
   readonly ca: boolean;
+  readonly basicConstraintsPresent: boolean;
+  readonly basicConstraintsMalformed: boolean;
   readonly keyUsagePresent: boolean;
   readonly keyUsage: readonly string[];
   readonly keyUsageMalformed: boolean;
+  /**
+   * The intrinsic certificate rule this certificate breaks, when it breaks
+   * one. Set before any profile role is considered.
+   */
+  readonly violatedRule: string | null;
   readonly role: ServiceCertificateRoleName;
   readonly outcome: ServiceCertificateRoleOutcome;
   readonly reason: string;
@@ -182,10 +252,16 @@ function observationError(
   policy: ServiceCertificateRolePolicy,
   observation: ServiceCertificateRoleObservation,
 ): string {
+  if (observation.basicConstraintsMalformed)
+    return `The certificate BasicConstraints extension is present but malformed, so its CA status cannot be established. ${observation.violatedRule ?? ""} ${roleExpectation(policy)}`;
   if (observation.keyUsageMalformed)
     return `The certificate KeyUsage extension is malformed. ${roleExpectation(policy)} ${localPolicyNote(policy)}`;
-  if (observation.role === "issuing_ca" && observation.ca !== true)
-    return `The certificate KeyUsage asserts keyCertSign but BasicConstraints does not assert CA=true. ${roleExpectation(policy)} ${localPolicyNote(policy)}`;
+  if (observation.role === "inconsistent_extensions") {
+    const basicConstraints = observation.basicConstraintsPresent
+      ? "BasicConstraints asserts CA=false"
+      : "BasicConstraints is absent";
+    return `The certificate KeyUsage (${observation.keyUsage.join(", ")}) asserts keyCertSign but ${basicConstraints}, so it does not assert CA=true. ${observation.violatedRule ?? RFC5280_KEY_CERT_SIGN_RULE} This contradiction is checked before any role: a digitalSignature or nonRepudiation bit does not make the certificate usable. Issue a direct signing certificate without keyCertSign, or an issuing CA with BasicConstraints CA=true. ${roleExpectation(policy)}`;
+  }
   return `The certificate KeyUsage (${observation.keyUsage.join(", ")}) contains none of ${[...policy.directUsages, ...policy.issuingCaUsages].join(", ")}. ${roleExpectation(policy)} ${localPolicyNote(policy)}`;
 }
 
@@ -203,6 +279,7 @@ function observeCertificate(
   policy: ServiceCertificateRolePolicy,
 ): ServiceCertificateRoleObservation {
   const keyUsage = readCertificateKeyUsage(certificate);
+  const basicConstraints = readCertificateBasicConstraints(certificate);
   const commonName = certificate.toLegacyObject().subject.CN;
   const base = {
     fingerprintSha256: certificate.fingerprint256
@@ -214,11 +291,41 @@ function observeCertificate(
       : (commonName ?? null),
     issuer: certificate.issuer,
     serialNumber: certificate.serialNumber,
-    ca: certificate.ca,
+    ca: basicConstraints.ca,
+    basicConstraintsPresent: basicConstraints.present,
+    basicConstraintsMalformed: basicConstraints.malformed,
     keyUsagePresent: keyUsage.present,
     keyUsage: keyUsage.usages,
     keyUsageMalformed: keyUsage.malformed,
+    violatedRule: null,
   };
+  const incompatible = (
+    role: ServiceCertificateRoleName,
+    violatedRule: string | null,
+  ): ServiceCertificateRoleObservation => {
+    const observation: ServiceCertificateRoleObservation = {
+      ...base,
+      role,
+      outcome: "incompatible",
+      violatedRule,
+      reason: "",
+    };
+    return { ...observation, reason: observationError(policy, observation) };
+  };
+
+  /*
+    Intrinsic extension consistency comes first. A role is only chosen for a
+    certificate whose own extensions do not contradict each other, so a direct
+    signing bit can never hide a keyCertSign/CA contradiction.
+  */
+  if (basicConstraints.malformed)
+    return incompatible(
+      "other",
+      "RFC 5280 section 4.2: a certificate whose critical extension cannot be processed must be rejected, and the cA boolean is needed to interpret KeyUsage.",
+    );
+  if (keyUsage.malformed) return incompatible("other", null);
+  if (keyUsage.usages.includes("keyCertSign") && !basicConstraints.ca)
+    return incompatible("inconsistent_extensions", RFC5280_KEY_CERT_SIGN_RULE);
 
   if (!keyUsage.present) {
     const observation: ServiceCertificateRoleObservation = {
@@ -230,18 +337,6 @@ function observeCertificate(
     return {
       ...observation,
       reason: insufficientEvidenceWarning(policy, observation),
-    };
-  }
-  if (keyUsage.malformed) {
-    const observation: ServiceCertificateRoleObservation = {
-      ...base,
-      role: "other",
-      outcome: "incompatible",
-      reason: "The KeyUsage extension is malformed.",
-    };
-    return {
-      ...observation,
-      reason: observationError(policy, observation),
     };
   }
 
@@ -265,17 +360,13 @@ function observeCertificate(
   }
 
   if (issuingCa) {
+    // keyCertSign without CA=true was refused above, so this is a CA.
     const observation: ServiceCertificateRoleObservation = {
       ...base,
       role: "issuing_ca",
-      outcome: certificate.ca ? "compatible" : "incompatible",
+      outcome: "compatible",
       reason: "",
     };
-    if (!certificate.ca)
-      return {
-        ...observation,
-        reason: observationError(policy, observation),
-      };
     if (policy.acceptsIssuingCa)
       return {
         ...observation,
@@ -292,16 +383,7 @@ function observeCertificate(
     };
   }
 
-  const observation: ServiceCertificateRoleObservation = {
-    ...base,
-    role: "other",
-    outcome: "incompatible",
-    reason: "",
-  };
-  return {
-    ...observation,
-    reason: observationError(policy, observation),
-  };
+  return incompatible("other", null);
 }
 
 /**
@@ -346,11 +428,21 @@ export function assessServiceCertificatesRole(
           : insufficient.length > 0
             ? "insufficient_evidence"
             : "incompatible";
+  /*
+    Among several certificates, each failing member is named by subject and
+    fingerprint so a valid sibling cannot hide which one must be replaced.
+  */
   const error =
     outcome === "incompatible"
       ? observations.length === 0
         ? `No service certificate is present in the ServiceDigitalIdentity. ${roleExpectation(policy)} ${localPolicyNote(policy)}`
-        : incompatible.map((observation) => observation.reason).join(" ")
+        : incompatible
+            .map((observation) =>
+              observations.length > 1
+                ? `Certificate ${observations.indexOf(observation) + 1} of ${observations.length} (${observation.subject.replace(/\n/g, ", ")}; SHA-256 ${observation.fingerprintSha256}): ${observation.reason}`
+                : observation.reason,
+            )
+            .join(" ")
       : null;
   const warning =
     outcome === "insufficient_evidence"

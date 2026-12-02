@@ -141,7 +141,10 @@ separately, because Annex D and Annex E expect different things. A PID service
 certificate must be a direct PID signature/seal certificate (`digitalSignature`
 or `nonRepudiation`). A Wallet service certificate may authenticate wallet-unit
 components directly (`digitalSignature`/`nonRepudiation`) or be an issuing CA
-(`keyCertSign` with `BasicConstraints CA:TRUE`). KeyUsage that fits neither role
+(`keyCertSign` with `BasicConstraints CA:TRUE`). A certificate asserting
+`keyCertSign` without `CA:TRUE` (or without BasicConstraints) breaks RFC 5280
+section 4.2.1.9 and is rejected before any role is chosen, even if it also
+asserts `digitalSignature`. KeyUsage that fits neither role
 is rejected with a field error; a PID issuing-CA certificate and a missing
 KeyUsage are reported as inconclusive warnings, not failures, because the Trust
 Inspector reports them the same way. The warning is stored on the submitted

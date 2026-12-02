@@ -49,9 +49,11 @@ export {
 export {
   SERVICE_CERTIFICATE_ROLE_POLICIES,
   assessServiceCertificatesRole,
+  readCertificateBasicConstraints,
   readCertificateKeyUsage,
 } from "./service-certificate-role.js";
 export type {
+  CertificateBasicConstraintsObservation,
   CertificateKeyUsageObservation,
   ServiceCertificateFamily,
   ServiceCertificateRoleAssessment,

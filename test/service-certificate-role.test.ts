@@ -16,6 +16,7 @@ import {
   assessServiceCertificatesRole,
   createApplicationRecord,
   parseAndValidateSubmission,
+  readCertificateBasicConstraints,
   readCertificateKeyUsage,
   renderCertificateRoleAudit,
   type SubmissionFields,
@@ -43,6 +44,42 @@ const KEYCERTSIGN_NOT_CA = fixture("test-service-keycertsign-not-ca.pem");
 const NO_KEY_USAGE = fixture("test-service-no-keyusage.pem");
 const CA_WRONG_USAGE = fixture("test-service-ca-wrong-usage.pem");
 const PRIVATE_KEY = fixture("test-key.pem");
+/*
+  Extension-consistency fixtures. Self-signed with test-key.pem by
+  `openssl req -new -x509` from a config with no default extensions, adding
+  exactly the extensions their names state; the two malformed ones carry a
+  NULL (`DER:0500`) KeyUsage and an OCTET STRING (`DER:0400`) BasicConstraints.
+  The same public certificates are the parity fixtures for the Inspector's
+  certificate-purpose check, which must reach the same per-certificate
+  outcomes.
+*/
+const DIRECT_KEYCERTSIGN_NOT_CA = fixture(
+  "test-service-direct-keycertsign-not-ca.pem",
+);
+const NON_REPUDIATION_KEYCERTSIGN_NOT_CA = fixture(
+  "test-service-nonrepudiation-keycertsign-not-ca.pem",
+);
+const DIRECT_KEYCERTSIGN_NO_BC = fixture(
+  "test-service-direct-keycertsign-no-bc.pem",
+);
+const NON_REPUDIATION_KEYCERTSIGN_NO_BC = fixture(
+  "test-service-nonrepudiation-keycertsign-no-bc.pem",
+);
+const DIRECT_KEYCERTSIGN_CA = fixture("test-service-direct-keycertsign-ca.pem");
+const MALFORMED_KEY_USAGE = fixture("test-service-malformed-keyusage.pem");
+const MALFORMED_BASIC_CONSTRAINTS = fixture(
+  "test-service-malformed-basicconstraints.pem",
+);
+const CONTRADICTORY = [
+  ["CA=false, digitalSignature", DIRECT_KEYCERTSIGN_NOT_CA, true],
+  ["CA=false, nonRepudiation", NON_REPUDIATION_KEYCERTSIGN_NOT_CA, true],
+  ["no BasicConstraints, digitalSignature", DIRECT_KEYCERTSIGN_NO_BC, false],
+  [
+    "no BasicConstraints, nonRepudiation",
+    NON_REPUDIATION_KEYCERTSIGN_NO_BC,
+    false,
+  ],
+] as const;
 
 const certificate = (pem: string): X509Certificate => new X509Certificate(pem);
 
@@ -312,6 +349,163 @@ describe("PID and Wallet service certificate roles", () => {
       expect(
         assessServiceCertificatesRole(family, [certificate(ISSUING_CA)]),
       ).toBeNull();
+  });
+});
+
+// ============================================================
+// 2b. Intrinsic extension consistency precedes the role
+// ============================================================
+describe("certificate extension consistency before the role", () => {
+  it("reads BasicConstraints as absent, CA=false, CA=true or malformed", () => {
+    expect(
+      readCertificateBasicConstraints(certificate(DIRECT_KEYCERTSIGN_NO_BC)),
+    ).toEqual({ present: false, ca: false, malformed: false });
+    expect(
+      readCertificateBasicConstraints(certificate(DIRECT_KEYCERTSIGN_NOT_CA)),
+    ).toEqual({ present: true, ca: false, malformed: false });
+    expect(readCertificateBasicConstraints(certificate(ISSUING_CA))).toEqual({
+      present: true,
+      ca: true,
+      malformed: false,
+    });
+    expect(
+      readCertificateBasicConstraints(certificate(MALFORMED_BASIC_CONSTRAINTS)),
+    ).toEqual({ present: true, ca: false, malformed: true });
+  });
+
+  for (const [label, pem, bcPresent] of CONTRADICTORY)
+    it(`rejects keyCertSign with ${label} for PID and Wallet`, () => {
+      for (const family of ["pid-providers", "wallet-providers"] as const) {
+        const assessment = assessServiceCertificatesRole(family, [
+          certificate(pem),
+        ]);
+        expect(assessment).toMatchObject({
+          outcome: "incompatible",
+          warning: null,
+          observations: [
+            expect.objectContaining({
+              role: "inconsistent_extensions",
+              outcome: "incompatible",
+              ca: false,
+              basicConstraintsPresent: bcPresent,
+              basicConstraintsMalformed: false,
+              keyUsage: expect.arrayContaining(["keyCertSign"]),
+              violatedRule: expect.stringContaining("RFC 5280 section 4.2.1.9"),
+            }),
+          ],
+        });
+        expect(assessment?.error).toContain(
+          bcPresent
+            ? "BasicConstraints asserts CA=false"
+            : "BasicConstraints is absent",
+        );
+        expect(assessment?.error).toContain("MUST NOT be asserted");
+        expect(assessment?.error).toContain(
+          "does not make the certificate usable",
+        );
+      }
+    });
+
+  it("evaluates CA=true with direct and keyCertSign usages under the role policy", () => {
+    for (const family of ["pid-providers", "wallet-providers"] as const) {
+      const assessment = assessServiceCertificatesRole(family, [
+        certificate(DIRECT_KEYCERTSIGN_CA),
+      ]);
+      expect(assessment).toMatchObject({
+        outcome: "compatible",
+        error: null,
+        warning: null,
+        observations: [
+          expect.objectContaining({
+            role: "direct_signing_and_issuing_ca",
+            ca: true,
+            violatedRule: null,
+          }),
+        ],
+      });
+    }
+  });
+
+  it("keeps a malformed KeyUsage distinct from an absent one", () => {
+    expect(readCertificateKeyUsage(certificate(MALFORMED_KEY_USAGE))).toEqual({
+      present: true,
+      malformed: true,
+      usages: [],
+    });
+    for (const family of ["pid-providers", "wallet-providers"] as const) {
+      const malformed = assessServiceCertificatesRole(family, [
+        certificate(MALFORMED_KEY_USAGE),
+      ]);
+      expect(malformed).toMatchObject({
+        outcome: "incompatible",
+        warning: null,
+        observations: [
+          expect.objectContaining({
+            keyUsagePresent: true,
+            keyUsageMalformed: true,
+            role: "other",
+          }),
+        ],
+      });
+      expect(malformed?.error).toContain("KeyUsage extension is malformed");
+      expect(malformed?.error).not.toContain("no KeyUsage extension");
+    }
+  });
+
+  it("rejects a malformed BasicConstraints even beside a direct usage", () => {
+    const assessment = assessServiceCertificatesRole("wallet-providers", [
+      certificate(MALFORMED_BASIC_CONSTRAINTS),
+    ]);
+    expect(assessment?.outcome).toBe("incompatible");
+    expect(assessment?.observations[0]).toMatchObject({
+      basicConstraintsPresent: true,
+      basicConstraintsMalformed: true,
+    });
+    expect(assessment?.error).toContain(
+      "BasicConstraints extension is present but malformed",
+    );
+  });
+
+  it("names the invalid member among several certificates", () => {
+    for (const [family, valid] of [
+      ["pid-providers", DIRECT],
+      ["pid-providers", ISSUING_CA],
+      ["wallet-providers", DIRECT],
+      ["wallet-providers", ISSUING_CA],
+    ] as const) {
+      const assessment = assessServiceCertificatesRole(family, [
+        certificate(valid),
+        certificate(DIRECT_KEYCERTSIGN_NOT_CA),
+      ]);
+      expect(assessment?.outcome).toBe("incompatible");
+      expect(assessment?.error).toContain("Certificate 2 of 2");
+      expect(assessment?.error).toContain(
+        fingerprint(DIRECT_KEYCERTSIGN_NOT_CA),
+      );
+      expect(assessment?.error).not.toContain(fingerprint(valid));
+    }
+  });
+
+  it("refuses the contradiction at onboarding, alone or in a bundle", () => {
+    for (const family of ["pid-providers", "wallet-providers"] as const) {
+      for (const pem of [
+        DIRECT_KEYCERTSIGN_NOT_CA,
+        NON_REPUDIATION_KEYCERTSIGN_NO_BC,
+        `${DIRECT}\n${DIRECT_KEYCERTSIGN_NOT_CA}`,
+      ]) {
+        const result = formResult(family, pem);
+        expect(result.valid).toBe(false);
+        expect(fieldError(result)).toContain("RFC 5280 section 4.2.1.9");
+      }
+    }
+  });
+
+  it("refuses the contradiction on the direct compile route", () => {
+    for (const family of ["pid-providers", "wallet-providers"] as const)
+      for (const [, pem] of CONTRADICTORY)
+        expect(() =>
+          compileForProfile(family, compileInput(family, pem)),
+        ).toThrow(/RFC 5280 section 4\.2\.1\.9/);
   });
 });
 

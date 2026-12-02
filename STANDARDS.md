@@ -436,22 +436,47 @@ mapping from that role to KeyUsage bits is **local Publisher policy**, adopted
 to make the locally decidable part explicit. It adds no ETSI requirement, and a
 missing KeyUsage is never presented as proof of unsuitability.
 
+**Extension consistency comes first (RFC 5280, not local policy).** Before any
+row below is applied, the certificate's own extensions are checked against
+RFC 5280 section 4.2.1.9 (restated in 4.2.1.3): if the BasicConstraints `cA`
+boolean is not asserted — `CA:FALSE` or no BasicConstraints extension at all —
+the `keyCertSign` bit MUST NOT be asserted. A certificate that breaks this rule
+is **incompatible** for both Annex D and Annex E, with role
+`inconsistent_extensions` and the rule in `violatedRule`, even when it also
+asserts `digitalSignature` or `nonRepudiation`: a direct-signing bit never
+hides the contradiction. A malformed BasicConstraints or KeyUsage extension
+is likewise incompatible, and is reported as malformed, never as absent. When
+several certificates are published for one service, the error names each
+failing certificate by position, subject and SHA-256 fingerprint, so a valid
+sibling cannot hide it. `CA:TRUE` with `digitalSignature` and `keyCertSign` is
+consistent and is evaluated by the table (direct role, compatible).
+
+The parity fixtures are the public certificates
+`test/fixtures/test-service-{direct,nonrepudiation}-keycertsign-{not-ca,no-bc}.pem`,
+`test-service-direct-keycertsign-ca.pem`, `test-service-malformed-keyusage.pem`
+and `test-service-malformed-basicconstraints.pem`. The Trust Inspector's
+certificate-purpose check is expected to reach the same per-certificate
+outcome for each of them; at the time of writing the Inspector repair for the
+same defect had not landed, so the two tools agreeing on the old behaviour was
+never independent validation.
+
 | Profile       | Observed certificate evidence                                                                    | Role conclusion                                  | Publisher action                                                                                                                       |
 | ------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
 | PID (Annex D) | KeyUsage includes `digitalSignature` and/or `nonRepudiation`                                     | Compatible direct PID signature/seal certificate | Accept.                                                                                                                                 |
 | PID (Annex D) | KeyUsage includes `keyCertSign` and BasicConstraints is `CA:TRUE`                                | Possible certification path; insufficient evidence | Accept with a warning. The certificate is not treated as a direct signer, but the submission is not failed: the Inspector reports this as inconclusive. |
-| PID (Annex D) | KeyUsage includes `keyCertSign` but BasicConstraints is not `CA:TRUE`                            | Incompatible                                     | Block with a field error naming `keyCertSign` and the CA flag.                                                                          |
+| PID (Annex D) | KeyUsage includes `keyCertSign` but BasicConstraints is not `CA:TRUE` (with or without a direct usage) | Incompatible (RFC 5280 4.2.1.9)               | Block with a field error naming `keyCertSign`, the BasicConstraints state and the RFC rule.                                             |
 | PID (Annex D) | KeyUsage is present but contains none of `digitalSignature`, `nonRepudiation`, `keyCertSign`     | Incompatible                                     | Block with a field error naming the observed usages and the expected direct role.                                                       |
 | PID (Annex D) | No KeyUsage extension                                                                             | Insufficient evidence                            | Accept with a warning. RFC 5280 imposes no restriction when KeyUsage is absent, so this is not a local failure.                          |
 | Wallet (Annex E) | KeyUsage includes `digitalSignature` and/or `nonRepudiation`                                  | Compatible direct component-authentication certificate | Accept.                                                                                                                            |
 | Wallet (Annex E) | KeyUsage includes `keyCertSign` and BasicConstraints is `CA:TRUE`                             | Compatible issuing CA for component certificates | Accept. Annex E says "authenticate and validate", not only "directly sign".                                                             |
-| Wallet (Annex E) | KeyUsage includes `keyCertSign` but BasicConstraints is not `CA:TRUE`                         | Incompatible                                     | Block with a field error naming `keyCertSign` and the CA flag.                                                                          |
+| Wallet (Annex E) | KeyUsage includes `keyCertSign` but BasicConstraints is not `CA:TRUE` (with or without a direct usage) | Incompatible (RFC 5280 4.2.1.9)            | Block with a field error naming `keyCertSign`, the BasicConstraints state and the RFC rule.                                             |
 | Wallet (Annex E) | KeyUsage is present but contains none of `digitalSignature`, `nonRepudiation`, `keyCertSign`  | Incompatible                                     | Block with a field error naming the observed usages and the accepted wallet roles.                                                      |
 | Wallet (Annex E) | No KeyUsage extension                                                                           | Insufficient evidence                            | Accept with a warning.                                                                                                                  |
 
-**What is blocked locally.** Only the two locally decidable incompatibilities —
-KeyUsage that asserts none of the accepted usages, or `keyCertSign` without
-`BasicConstraints CA:TRUE` — are blocking. The Publisher deliberately does **not**
+**What is blocked locally.** Only the locally decidable incompatibilities —
+contradictory or malformed extensions, KeyUsage that asserts none of the
+accepted usages, or `keyCertSign` without `BasicConstraints CA:TRUE` — are
+blocking. The Publisher deliberately does **not**
 block a keyCertSign + CA certificate in a PID service, nor a certificate whose
 KeyUsage is absent, because the Trust Inspector reports those as inconclusive
 rather than as violations. Blocking them locally would manufacture a stricter

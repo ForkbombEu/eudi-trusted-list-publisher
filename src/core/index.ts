@@ -126,6 +126,7 @@ export {
   parseAndValidateSubmission,
   createApplicationRecord,
   assessServiceCertificatesRole,
+  readCertificateBasicConstraints,
   readCertificateKeyUsage,
   auditCertificateRoles,
   renderCertificateRoleAudit,

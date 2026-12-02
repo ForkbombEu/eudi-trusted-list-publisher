@@ -54,6 +54,10 @@ const fixture = (name: string): string =>
 
 const TEST_CERT = fixture("test-cert.pem");
 const WRONG_USAGE_CERT = fixture("test-service-wrong-usage.pem");
+/* keyCertSign + digitalSignature with BasicConstraints CA=false. */
+const CONTRADICTORY_CERT = fixture(
+  "test-service-direct-keycertsign-not-ca.pem",
+);
 const TEST_CERT_PATH = resolve(
   import.meta.dirname,
   "fixtures",
@@ -309,6 +313,40 @@ describe("TS 119 602 preflight and commit boundary", () => {
       /* The next valid update gets sequence 2, so nothing was reserved. */
       await publishValid(h.service, "next");
       expect(h.store.getHighestStoredSequence(LIST_KEY)).toBe(2);
+    } finally {
+      cleanup(h.authoringDir, h.publicationDir);
+    }
+  });
+
+  it("refuses a keyCertSign/CA contradiction at preview and publication", async () => {
+    const submitted: unknown[] = [];
+    const h = publisher({
+      inspector: stubInspector("conformant", { submitted }),
+    });
+    try {
+      await publishValid(h.service, "one");
+      /* createApp stores the record without the onboarding parser. */
+      const id = submitAndApprove(
+        h.service,
+        applicant(CONTRADICTORY_CERT, "contradiction"),
+      );
+      const app = h.service.getApplication(id)!;
+
+      const preview = await h.service.preview(app);
+      expect(preview.proposedSequence).toBeNull();
+      expect(preview.error).toContain("RFC 5280 section 4.2.1.9");
+
+      const rejected = await h.service.publishApplication(id);
+      expect(rejected.success).toBe(false);
+      if (rejected.success || "publication" in rejected) return;
+      expect(rejected.errorCode).toBe("PROFILE_VALIDATION_FAILED");
+      expect(rejected.error).toContain("RFC 5280 section 4.2.1.9");
+      expect(h.store.getHighestStoredSequence(LIST_KEY)).toBe(1);
+      expect(
+        await h.store.loadVersionBytes(LIST_KEY, 2, "manifest"),
+      ).toBeNull();
+      expect(h.service.getApplication(id)?.state).toBe("approved");
+      expect(submitted).toHaveLength(1);
     } finally {
       cleanup(h.authoringDir, h.publicationDir);
     }
