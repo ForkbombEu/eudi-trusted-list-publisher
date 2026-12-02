@@ -154,6 +154,36 @@ export function buildFixtureMetadata(
   };
 }
 
+/**
+ * The same fixture evidence against a new Inspector assessment of the same
+ * bytes. Only the Inspector axis is recomputed: the selected defects, the
+ * mutations, the expectations and the local failures describe the published
+ * artifact and do not change when it is assessed again. The expectations are
+ * the ones recorded at generation time, so the comparison stays against what
+ * the fixture was built to provoke.
+ */
+export function withInspectorFailures(
+  metadata: FixtureMetadata,
+  actualInspectorFailures: readonly string[],
+): FixtureMetadata {
+  const inspector = compareFailures(
+    metadata.expectedFailures.inspector,
+    actualInspectorFailures,
+  );
+  return {
+    ...metadata,
+    /* A version-1 file is read into the current shape; it is written back in it. */
+    schemaVersion: FIXTURE_METADATA_SCHEMA_VERSION,
+    actualFailures: {
+      ...metadata.actualFailures,
+      inspector: [...actualInspectorFailures],
+    },
+    matchedFailures: inspector.matched,
+    missingFailures: inspector.missing,
+    additionalFailures: inspector.additional,
+  };
+}
+
 /** The shape version 1 wrote, still present in publications made before v2. */
 interface LegacyFixtureMetadataV1 {
   schemaVersion?: number;

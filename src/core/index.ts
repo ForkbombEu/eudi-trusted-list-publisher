@@ -315,6 +315,12 @@ export {
   type VersionSummary,
 } from "./publication/reader.js";
 export {
+  reassessPublishedVersion,
+  type ReassessVersionFailureCode,
+  type ReassessVersionOptions,
+  type ReassessVersionResult,
+} from "./publication/inspector-reassessment.js";
+export {
   TslApplicationService,
   type PublishPreview,
   type TslApplicationServiceConfig,

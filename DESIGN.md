@@ -1611,6 +1611,14 @@ states the incomplete evidence, so no local failure is never mistaken for
 conformance. Unavailable never renders as conformance: the level reads "not
 evaluated" and the card says why.
 
+For a signed-in administrator, and only when an Inspector is configured, the
+section ends with one outline `md` **Re-assess** button and a line of field help
+saying that it submits the published artifact again and replaces the evaluation,
+and that the version does not change. Every other reader sees no control, so the
+page never offers an action it cannot run. Success returns to the same page,
+whose card is the visible result; a refused attempt keeps the old card and puts
+the reason in an error notice at the top of the section.
+
 Downloads on a TS 119 602 version page are link cards — Decoded JSON, Signed
 Compact JAdES, Inspector report, publication manifest. The wording states
 which artifact is which and which standard this list belongs to, so a reader

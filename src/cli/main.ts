@@ -23,6 +23,8 @@ import {
 } from "../core/signing/signing.js";
 import { verify } from "../core/verification/verification.js";
 import { PublicationStore } from "../core/publication/store.js";
+import { TrustedListStore } from "../core/publication/tsl-store.js";
+import { PublicationReader } from "../core/publication/reader.js";
 import { publishSignedLote } from "../core/publication/external-publication.js";
 import type { AuthoringInput } from "../core/model/authoring.js";
 import type { LoTEDocument } from "../core/model/types.js";
@@ -546,6 +548,130 @@ program
           ? `${JSON.stringify(report, null, 2)}\n`
           : renderCertificateRoleAudit(report),
       );
+    } catch (e) {
+      exitWithDiagnostic(1, {
+        status: "error",
+        message: e instanceof Error ? e.message : "Unknown error",
+      });
+    }
+  });
+
+program
+  .command("reassess")
+  .description(
+    "Submit a published version's stored, integrity-checked artifact to the Trust Inspector again and replace its inspector.json (and the Inspector comparison of a broken fixture's fixture.json). Works for TS 119 602 and TS 119 612 lists. The published artifacts, manifest and sequence never change. An Inspector that cannot be reached leaves the previous evaluation in place. Exit code 7 when any requested version was not re-assessed.",
+  )
+  .requiredOption("-l, --list-key <key>", "List key of the published list")
+  .option("-s, --sequence <n>", "Version to re-assess (default: the latest)")
+  .option("--all", "Re-assess every published version of the list")
+  .option(
+    "--publication-dir <path>",
+    "Publication root directory",
+    process.env["TLP_PUBLICATION_DIR"] ?? "./publications",
+  )
+  .option(
+    "--inspector-url <url>",
+    "Trust Inspector base URL. Empty disables the integration, so nothing is re-assessed.",
+    process.env["TLP_INSPECTOR_URL"] ?? DEFAULT_INSPECTOR_BASE_URL,
+  )
+  .action(async (options) => {
+    const listKey = String(options.listKey);
+    if (options.sequence !== undefined && options.all)
+      exitWithDiagnostic(1, {
+        status: "error",
+        message: "--sequence and --all are mutually exclusive.",
+      });
+    if (
+      options.sequence !== undefined &&
+      !/^[1-9][0-9]*$/.test(String(options.sequence))
+    )
+      exitWithDiagnostic(1, {
+        status: "error",
+        message: "--sequence must be a positive integer.",
+      });
+
+    try {
+      /*
+        Loaded here rather than at the top: re-assessing an XML version goes
+        through the TS 119 612 engine, whose WebAssembly start-up every other
+        command would otherwise pay.
+      */
+      const { reassessPublishedVersion } =
+        await import("../core/publication/inspector-reassessment.js");
+      const publicationDir = String(options.publicationDir);
+      const publicationStore = new PublicationStore({ publicationDir });
+      const trustedListStore = new TrustedListStore({ publicationDir });
+      const inspectorUrl = String(options.inspectorUrl ?? "").trim();
+      const inspectorClient = inspectorUrl
+        ? new InspectorClient({ baseUrl: inspectorUrl })
+        : null;
+
+      let sequences: number[];
+      if (options.sequence !== undefined) {
+        sequences = [parseInt(String(options.sequence), 10)];
+      } else {
+        const versions = await new PublicationReader(
+          publicationStore,
+          trustedListStore,
+        ).versions(listKey);
+        if (versions.length === 0)
+          exitWithDiagnostic(7, {
+            status: "error",
+            code: "VERSION_NOT_FOUND",
+            message: `No published version of '${listKey}' was found.`,
+          });
+        sequences = options.all
+          ? versions.map((version) => version.sequenceNumber)
+          : [versions[versions.length - 1]!.sequenceNumber];
+      }
+
+      const results: Record<string, unknown>[] = [];
+      let failed = false;
+      for (const sequenceNumber of sequences) {
+        const result = await reassessPublishedVersion({
+          publicationStore,
+          trustedListStore,
+          inspectorClient,
+          listKey,
+          sequenceNumber,
+        });
+        if (result.success) {
+          const summary = result.evaluation.summary;
+          results.push({
+            sequenceNumber,
+            status: "reassessed",
+            inspectorStatus: summary.status,
+            assessment: summary.assessment?.overall,
+            evaluatedAt: summary.evaluatedAt,
+            ...(result.warning ? { warning: result.warning } : {}),
+          });
+        } else {
+          failed = true;
+          results.push({
+            sequenceNumber,
+            status: "not_reassessed",
+            code: result.code,
+            message: result.error,
+          });
+          process.stderr.write(
+            JSON.stringify({
+              status: "error",
+              listKey,
+              sequenceNumber,
+              code: result.code,
+              message: result.error,
+            }) + "\n",
+          );
+        }
+      }
+      process.stdout.write(
+        JSON.stringify(
+          { status: failed ? "error" : "ok", listKey, results },
+          null,
+          2,
+        ) + "\n",
+      );
+      if (failed) process.exit(7);
     } catch (e) {
       exitWithDiagnostic(1, {
         status: "error",

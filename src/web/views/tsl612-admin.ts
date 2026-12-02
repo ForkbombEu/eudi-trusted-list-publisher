@@ -11,6 +11,7 @@ import { familyChip, listChip } from "./colors.js";
 import {
   trustedListPageHtml,
   type TrustedListDownload,
+  type TrustedListReassess,
 } from "./trusted-list-page.js";
 import type { PickerVersion } from "./version-picker.js";
 import {
@@ -370,6 +371,7 @@ export function trustedListVersionHtml(
   providers: readonly TslProvider[],
   versions: readonly PickerVersion[],
   brokenSection: string,
+  reassess?: TrustedListReassess,
 ): string {
   const base = `/api/v1/lists/${encodeURIComponent(listKey)}/versions/${sequenceNumber}`;
   const tsl = manifest.trustedList;
@@ -459,6 +461,7 @@ export function trustedListVersionHtml(
     primaryDownload: downloads[0]!,
     inspectorHref: `${base}/inspector`,
     inspector: `${fixturePanelHtml(fixtureMetadataJson)}${inspectorCard}`,
+    ...(reassess ? { reassess } : {}),
     entityCount: tsl.providerCount,
     entities: `${providerTable}
 <p class="field-help">${tsl.providerCount} trusted service provider(s), ${tsl.serviceCount} service(s). Allowed profiles: ${manifest.serviceProfiles.allowedServiceProfiles.length > 0 ? manifest.serviceProfiles.allowedServiceProfiles.map((profile) => `<code>${escape(profile)}</code>`).join(", ") : "not recorded"}</p>`,

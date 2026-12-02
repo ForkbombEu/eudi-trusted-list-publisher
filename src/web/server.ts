@@ -46,7 +46,10 @@ import {
 } from "./views/icons.js";
 import { PUBLISHER_VERSION } from "../core/version.js";
 import { displayDate } from "./views/version-picker.js";
-import { trustedListPageHtml } from "./views/trusted-list-page.js";
+import {
+  trustedListPageHtml,
+  type TrustedListReassess,
+} from "./views/trusted-list-page.js";
 import {
   brokenColumnHtml,
   brokenListSectionHtml,
@@ -68,6 +71,10 @@ import {
 import type { InspectorGatePolicy } from "../core/inspector/publication-gate.js";
 import { TrustedListStore } from "../core/publication/tsl-store.js";
 import { PublicationReader } from "../core/publication/reader.js";
+import {
+  reassessPublishedVersion,
+  type ReassessVersionFailureCode,
+} from "../core/publication/inspector-reassessment.js";
 import { TslApplicationStore } from "../core/tsl612/authoring/application-store.js";
 import { TslApplicationService } from "../core/tsl612/authoring/application-service.js";
 import { parseTslSubmission } from "../core/tsl612/authoring/submission-parser.js";
@@ -127,6 +134,15 @@ function loteMediaType(manifest: Manifest | null | undefined): string {
 
 const DEFAULT_MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ADMIN_COOKIE = "tlp_admin_token";
+
+/** A refusal that has no version page to explain it on. */
+const REASSESS_REFUSAL_STATUS: Partial<
+  Record<ReassessVersionFailureCode, number>
+> = {
+  VERSION_NOT_FOUND: 404,
+  LIST_KEY_COLLISION: 409,
+  INSPECTOR_NOT_CONFIGURED: 503,
+};
 
 /**
  * A LoTE's SchemeName for its page title: the English value, else the first,
@@ -1205,10 +1221,12 @@ export function createWebServer(config: ServerConfig) {
         logRequest("GET", path, res.statusCode, requestId);
         return;
       }
-      const served =
-        publicationReader.formatOf(listKey) === "xml"
-          ? serveTrustedListVersion(res, listKey, undefined)
-          : serveVersionDetail(res, store, listKey, undefined);
+      const served = serveVersionPage(
+        res,
+        listKey,
+        undefined,
+        versionPageView(req, url),
+      );
       void served.then(() => {
         logRequest("GET", path, res.statusCode, requestId);
       });
@@ -1249,10 +1267,12 @@ export function createWebServer(config: ServerConfig) {
     if (versionMatch) {
       const listKey = versionMatch[1]!;
       const sequence = parseInt(versionMatch[2]!, 10);
-      const served =
-        publicationReader.formatOf(listKey) === "xml"
-          ? serveTrustedListVersion(res, listKey, sequence)
-          : serveVersionDetail(res, store, listKey, sequence);
+      const served = serveVersionPage(
+        res,
+        listKey,
+        sequence,
+        versionPageView(req, url),
+      );
       void served.then(() => {
         logRequest("GET", path, res.statusCode, requestId);
       });
@@ -1399,6 +1419,53 @@ export function createWebServer(config: ServerConfig) {
   }
 
   /**
+   * What a version page shows its reader beyond the published evidence: the
+   * re-assess control when an administrator can use it, and the outcome of an
+   * attempt that did not simply succeed.
+   */
+  interface VersionPageView {
+    readonly reassess: boolean;
+    readonly notice?: TrustedListReassess["notice"];
+    readonly status?: number;
+  }
+
+  /**
+   * The control needs the GUI (the admin POST routes live there), a configured
+   * Inspector, and an administrator session; any reader without all three gets
+   * the page without it.
+   */
+  function versionPageView(req: IncomingMessage, url: URL): VersionPageView {
+    return {
+      reassess:
+        guiEnabled && inspectorClient !== null && checkAdminAuth(req, url),
+    };
+  }
+
+  function reassessControl(
+    view: VersionPageView,
+    listKey: string,
+    sequence: number,
+  ): TrustedListReassess | undefined {
+    if (!view.reassess) return undefined;
+    return {
+      action: `/admin/lists/${encodeURIComponent(listKey)}/versions/${sequence}/reassess`,
+      ...(view.notice ? { notice: view.notice } : {}),
+    };
+  }
+
+  /** One version page, whichever standard the list is published in. */
+  function serveVersionPage(
+    res: ServerResponse,
+    listKey: string,
+    requested: number | undefined,
+    view: VersionPageView,
+  ): Promise<void> {
+    return publicationReader.formatOf(listKey) === "xml"
+      ? serveTrustedListVersion(res, listKey, requested, view)
+      : serveVersionDetail(res, store, listKey, requested, view);
+  }
+
+  /**
    * One page per XML Trusted List: the version picker, then the selected
    * version — the latest when `requested` is undefined.
    */
@@ -1406,6 +1473,7 @@ export function createWebServer(config: ServerConfig) {
     res: ServerResponse,
     listKey: string,
     requested: number | undefined,
+    view: VersionPageView,
   ): Promise<void> {
     const versions = await publicationReader.versions(listKey);
     const latest = versions[versions.length - 1]?.sequenceNumber;
@@ -1437,7 +1505,7 @@ export function createWebServer(config: ServerConfig) {
     );
     sendHtml(
       res,
-      200,
+      view.status ?? 200,
       page(
         `${artifacts.manifest.trustedList.schemeName || listKey} - Version ${sequenceNumber}`,
         trustedListVersionHtml(
@@ -1453,6 +1521,7 @@ export function createWebServer(config: ServerConfig) {
             defectIdsFromFixture(fixtureMetadata),
             "TS 119 612",
           ),
+          reassessControl(view, listKey, sequenceNumber),
         ),
       ),
     );
@@ -1827,6 +1896,7 @@ ${pageSection(
     s: PublicationStore,
     listKey: string,
     requested: number | undefined,
+    view: VersionPageView,
   ): Promise<void> {
     try {
       const index = await s.loadIndex(listKey);
@@ -1902,9 +1972,10 @@ ${pageSection(
       );
       const base = `/api/v1/lists/${encodeURIComponent(listKey)}/versions/${sequence}`;
       const downloads = jsonVersionDownloads(listKey, sequence);
+      const reassess = reassessControl(view, listKey, sequence);
       sendHtml(
         res,
-        200,
+        view.status ?? 200,
         page(
           `${schemeName} - Version ${sequence}`,
           trustedListPageHtml({
@@ -1933,6 +2004,7 @@ ${pageSection(
             primaryDownload: downloads[0]!,
             inspectorHref: `${base}/inspector`,
             inspector: `${fixturePanelHtml(fixtureMetadata)}${inspectorPanelHtml(evaluation, listKey, sequence)}`,
+            ...(reassess ? { reassess } : {}),
             entityCount,
             entities: entityRows
               ? `<table class="catalogue-table"><thead><tr><th>Trusted Entity Name (TEName)</th><th>Services</th></tr></thead><tbody>${entityRows}</tbody></table>`
@@ -3965,6 +4037,20 @@ ${outcome}
         return;
       }
 
+      const reassessMatch = path.match(
+        /^\/admin\/lists\/([a-z0-9_.@()-]+)\/versions\/(\d+)\/reassess$/,
+      );
+      if (reassessMatch) {
+        await handleReassess(
+          res,
+          path,
+          reassessMatch[1]!,
+          parseInt(reassessMatch[2]!, 10),
+          requestId,
+        );
+        return;
+      }
+
       const deleteListMatch = path.match(/^\/admin\/lists\/([^/]+)\/delete$/);
       if (deleteListMatch) {
         const result = deleteManagedList(
@@ -4176,6 +4262,72 @@ ${outcome}
       send500(res, requestId);
       logRequest("POST", path, 500, requestId);
     }
+  }
+
+  /**
+   * POST /admin/lists/{listKey}/versions/{sequence}/reassess — submits the
+   * version's published artifact to the Trust Inspector again. A success
+   * returns to the version page, whose Inspector card is the visible result.
+   * Anything else renders that page with the reason above the card; the
+   * previous evaluation is still the one shown, because it was not replaced.
+   */
+  async function handleReassess(
+    res: ServerResponse,
+    path: string,
+    listKey: string,
+    sequence: number,
+    requestId: string,
+  ): Promise<void> {
+    const result = await reassessPublishedVersion({
+      publicationStore: store,
+      trustedListStore,
+      inspectorClient,
+      listKey,
+      sequenceNumber: sequence,
+    });
+    if (result.success && !result.warning) {
+      res.writeHead(303, {
+        ...securityHeaders(),
+        "Cache-Control": "no-store",
+        Location: `/lists/${encodeURIComponent(listKey)}/versions/${sequence}`,
+      });
+      res.end();
+      logRequest("POST", path, 303, requestId);
+      return;
+    }
+    const refusal = result.success
+      ? undefined
+      : REASSESS_REFUSAL_STATUS[result.code];
+    if (!result.success && refusal !== undefined) {
+      sendHtml(
+        res,
+        refusal,
+        page(
+          "Re-assessment refused",
+          `${pageHero({ title: "Re-assessment refused" })}${pageSection(
+            `<div class="notice notice-error" role="alert">${escapeHtml(result.error)}</div>`,
+          )}`,
+        ),
+      );
+      logRequest("POST", path, refusal, requestId);
+      return;
+    }
+    await serveVersionPage(
+      res,
+      listKey,
+      sequence,
+      result.success
+        ? {
+            reassess: true,
+            notice: { kind: "warning", text: result.warning! },
+          }
+        : {
+            reassess: true,
+            notice: { kind: "error", text: result.error },
+            status: result.code === "INSPECTOR_UNREACHABLE" ? 502 : 500,
+          },
+    );
+    logRequest("POST", path, res.statusCode, requestId);
   }
 
   async function handleSubmitApplication(

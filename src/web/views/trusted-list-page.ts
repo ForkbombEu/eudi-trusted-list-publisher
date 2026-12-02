@@ -48,6 +48,12 @@ export interface TrustedListPage {
   readonly inspectorHref: string;
   /** The negative-fixture notice and card, then the Inspector card. */
   readonly inspector: string;
+  /**
+   * The administrator's re-assess control. Absent for every other reader and
+   * whenever no Inspector is configured, so the page never offers an action
+   * that cannot run.
+   */
+  readonly reassess?: TrustedListReassess;
   readonly entityCount: number;
   readonly entities: string;
   /** Tables, each under an `h3.subsection-heading`. */
@@ -57,6 +63,33 @@ export interface TrustedListPage {
   readonly downloadsNote: string;
   /** The artifact hash table. */
   readonly hashes: string;
+}
+
+export interface TrustedListReassess {
+  /** The form's POST target. */
+  readonly action: string;
+  /** A notice about the last attempt, shown above the Inspector evidence. */
+  readonly notice?: {
+    readonly kind: "error" | "warning";
+    readonly text: string;
+  };
+}
+
+function reassessNoticeHtml(reassess: TrustedListReassess | undefined): string {
+  const notice = reassess?.notice;
+  return notice
+    ? `<div class="notice notice-${notice.kind}" role="alert">${escape(notice.text)}</div>`
+    : "";
+}
+
+function reassessFormHtml(reassess: TrustedListReassess | undefined): string {
+  return reassess
+    ? `
+<form class="inspector-actions" method="post" action="${escape(reassess.action)}">
+  <button class="btn btn-outline btn-md" type="submit">Re-assess</button>
+</form>
+<p class="field-help">Submits this version's published artifact to the Trust Inspector again and replaces the evaluation above. The published version does not change.</p>`
+    : "";
 }
 
 function escape(s: string): string {
@@ -114,10 +147,13 @@ ${versionPickerHtml(page.listKey, page.versions, page.sequenceNumber)}
     )
     .join("");
 
-  return `${hero}${version}${page.brokenSection}${pageSection(page.inspector, {
-    white: true,
-    intro: { title: "Trust Inspector" },
-  })}${pageSection(page.entities, {
+  return `${hero}${version}${page.brokenSection}${pageSection(
+    `${reassessNoticeHtml(page.reassess)}${page.inspector}${reassessFormHtml(page.reassess)}`,
+    {
+      white: true,
+      intro: { title: "Trust Inspector" },
+    },
+  )}${pageSection(page.entities, {
     intro: {
       title: "Entities &amp; Services",
       aside: countChip(page.entityCount),

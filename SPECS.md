@@ -135,6 +135,7 @@ trusted-list-publisher sign     — sign a compiled LoTE
 trusted-list-publisher verify   — verify a signed LoTE
 trusted-list-publisher publish  — verify + store signed LoTE immutably
 trusted-list-publisher audit-certificate-roles — read-only PID/Wallet service-certificate role audit with dry-run remediation
+trusted-list-publisher reassess — re-run the Trust Inspector on stored versions and replace their inspector.json
 trusted-list-publisher serve    — start read-only publication web server
 ```
 
@@ -401,6 +402,8 @@ Administration (requires admin token via `?token=` query parameter):
 - `POST /admin/applications/{id}/withdraw` — Pub-EAA only: publish a new version
   with every service withdrawn
 - `POST /admin/applications/{id}/delete` — delete (unpublished only)
+- `POST /admin/lists/{listKey}/versions/{sequence}/reassess` — re-run the Trust
+  Inspector on one published version (either standard)
 - `GET /admin/signing` — signing configuration status
 - `GET /admin/settings` — auto-approval settings
 - `POST /admin/settings` — save auto-approval settings
@@ -599,13 +602,50 @@ The complete response is stored unmodified alongside the summary as
 `inspector.json` in the version directory. That file sits **outside** the
 integrity-checked artifact set: it is evidence produced after publication and can
 be re-run, while `lote.json`, `lote.jades` and `manifest.json` stay immutable and
-hash-verified. `ApplicationService.evaluateWithInspector()` runs on every
-publication, so version 2 gets its own evaluation rather than inheriting
-version 1's.
+hash-verified. Every publication path assesses its own new version, so version 2
+gets its own evaluation rather than inheriting version 1's.
 
 `GET /api/v1/lists/{listKey}/versions/{sequence}/inspector` serves the stored
 evaluation (`?view=1` renders instead of downloading); a 404 means unavailable,
 which the response body states is not a conformance claim.
+
+**Re-assessment.** `reassessPublishedVersion()` in
+`src/core/publication/inspector-reassessment.ts` re-runs the Inspector on one
+stored version of either standard. It reads the artifact through the store's
+integrity-checked load (`lote.jades` for TS 119 602, `trusted-list.xml` for
+TS 119 612), submits it exactly as publication did — the TS 119 602 declared
+metadata comes from the manifest, so an intentionally broken document is still
+described — and replaces `inspector.json`. For a version with `fixture.json`,
+`withInspectorFailures()` recomputes only the Inspector axis (actual, matched,
+missing, additional) against the expectations recorded at generation time.
+Nothing in the integrity-checked set changes.
+
+The previous evaluation is replaced only when the Inspector answered with a
+report. Its failure codes:
+
+| Code | Meaning |
+| --- | --- |
+| `INSPECTOR_NOT_CONFIGURED` | `TLP_INSPECTOR_URL` is empty; nothing was sent |
+| `VERSION_NOT_FOUND` | the version is absent or fails its integrity check |
+| `LIST_KEY_COLLISION` | the list key holds both formats |
+| `INSPECTOR_UNREACHABLE` | no report came back; the stored evaluation is unchanged |
+| `EVIDENCE_NOT_STORED` | the report could not be written; the stored evaluation is unchanged |
+
+Two entry points call it:
+
+- the CLI `reassess --list-key <key> [--sequence <n> | --all]`, with
+  `--publication-dir` and `--inspector-url` defaulting to
+  `TLP_PUBLICATION_DIR` and `TLP_INSPECTOR_URL`. Without `--sequence` it
+  re-assesses the latest version. It prints one result per version on stdout
+  and exits `7` when any requested version was not re-assessed. The module is
+  imported lazily, because the TS 119 612 path loads `libxml2-wasm`;
+- `POST /admin/lists/{listKey}/versions/{sequence}/reassess`, behind the
+  administrator session. The version page renders its **Re-assess** form only
+  when the data-collection GUI is enabled, an Inspector is configured and the
+  reader is an administrator. A success redirects (303) to the version page.
+  An unreachable Inspector (502) or an unstorable report (500) re-renders the
+  page with the reason above the unchanged card; an unknown version, a
+  collision or a disabled Inspector render a refusal page (404, 409, 503).
 
 `TLP_INSPECTOR_GATE` optionally moves the assessment before the store commit for
 ordinary publications (`block-on-fail`). It runs on the exact signed candidate

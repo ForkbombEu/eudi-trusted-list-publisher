@@ -1031,22 +1031,32 @@ export class PublicationStore {
     return await this.deriveIndexInMemory(listKey);
   }
 
-  async loadManifest(
+  /**
+   * One version's integrity-checked artifacts, or the reason there are none.
+   * The single read path behind the manifest and byte accessors below.
+   */
+  async loadVersion(
     listKey: string,
     sequenceNumber: number,
-  ): Promise<Manifest | null> {
+  ): Promise<VersionReadResult> {
     assertSafeSegment(listKey, SAFE_KEY_RE, "list key");
     assertSafeSegment(String(sequenceNumber), SAFE_SEQ_RE, "sequence number");
     this.canonicalRootGuard();
-    const outcome = await loadVersionArtifacts(
+    return loadVersionArtifacts(
       this.canonicalRoot,
       listKey,
       sequenceNumber,
       DEFAULT_MAX_FILE_BYTES,
       this.fs,
     );
-    if (!outcome.artifacts) return null;
-    return outcome.artifacts.manifest;
+  }
+
+  async loadManifest(
+    listKey: string,
+    sequenceNumber: number,
+  ): Promise<Manifest | null> {
+    const outcome = await this.loadVersion(listKey, sequenceNumber);
+    return outcome.artifacts?.manifest ?? null;
   }
 
   async loadVersionBytes(
@@ -1054,16 +1064,7 @@ export class PublicationStore {
     sequenceNumber: number,
     fileType: "lote" | "signature" | "manifest",
   ): Promise<string | null> {
-    assertSafeSegment(listKey, SAFE_KEY_RE, "list key");
-    assertSafeSegment(String(sequenceNumber), SAFE_SEQ_RE, "sequence number");
-    this.canonicalRootGuard();
-    const outcome = await loadVersionArtifacts(
-      this.canonicalRoot,
-      listKey,
-      sequenceNumber,
-      DEFAULT_MAX_FILE_BYTES,
-      this.fs,
-    );
+    const outcome = await this.loadVersion(listKey, sequenceNumber);
     if (!outcome.artifacts) return null;
     switch (fileType) {
       case "lote":

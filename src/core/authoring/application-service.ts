@@ -1323,35 +1323,6 @@ export class ApplicationService {
   getSigningConfig(): SigningConfig | null | undefined {
     return this.signingConfig;
   }
-
-  /**
-   * Submits the Compact JAdES artifact to the Trust Inspector and stores the
-   * evaluation beside the version. Storage failures are swallowed for the same
-   * reason as Inspector failures: the immutable publication already succeeded,
-   * and a missing evaluation is reported as unavailable.
-   */
-  async evaluateWithInspector(
-    listKey: string,
-    sequenceNumber: number,
-    compactJades: string,
-    document: LoTEDocument,
-  ): Promise<InspectorEvaluation> {
-    const evaluation = await this.assessCandidate(
-      compactJades,
-      document,
-      `${listKey}/versions/${sequenceNumber}/lote.jades`,
-    );
-    try {
-      this.publicationStore.writeInspectorEvaluation(
-        listKey,
-        sequenceNumber,
-        JSON.stringify(evaluation, null, 2),
-      );
-    } catch {
-      /* the evaluation is evidence, not part of the published version */
-    }
-    return evaluation;
-  }
 }
 /**
  * Only the entity is wanted here, so the scheme description is irrelevant and

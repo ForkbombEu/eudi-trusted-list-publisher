@@ -131,7 +131,14 @@ Inspector, Entities & Services, Details and Downloads follow as sections of
 their own. The Trust Inspector card separates the local-check outcome from the
 completeness of the assessment: **Pass** requires a final `conformant` verdict,
 a list with no local failure but an inconclusive or not-checked assessment reads
-**No local failures**, and **Unavailable** means no verdict was reached. Every
+**No local failures**, and **Unavailable** means no verdict was reached. An
+administrator signed in to
+`/admin` also sees a **Re-assess** button under the Inspector card when an
+Inspector is configured: it submits that version's published artifact to the
+Inspector again and replaces the stored evaluation, so a verdict reached by an
+older Inspector can be refreshed. The published version itself never changes,
+and an Inspector that cannot be reached leaves the previous evaluation in place
+with the reason shown above it. Every
 version keeps its permanent URL `/lists/<key>/versions/<n>`. The family chips
 appear on the Catalogue row. The **Certificate creation** guide (footer,
 Resources) has a contents bar linking each topic.
@@ -520,9 +527,10 @@ applied cannot have been passed. Counts name every check status explicitly; new
 summaries also keep the deprecated `other` remainder equal to the unresolved
 buckets so clients that summed the pre-split counts still account for every
 check. Reports written before the explicit buckets existed carry only `other`,
-read as `unknown`. Stored evaluations are never rewritten: pages re-derive the
-assessment from the stored summary and report, so historical reports without the
-new field, including TS 119 612 reports, remain honest. The Inspector JSON
+read as `unknown`. Pages re-derive the assessment from the stored summary and
+report without rewriting it, so historical reports without the new field,
+including TS 119 612 reports, remain honest; only an explicit re-assessment
+replaces a stored evaluation. The Inspector JSON
 endpoint serves those stored bytes unchanged, so an older API response may lack
 `assessment`; derive it from `status`, `conformanceLevel`, `counts` and `report`.
 
@@ -639,6 +647,7 @@ npm test                # local suite; non-loopback network is refused by the gu
 npm run fixtures:generate   # generate both TS 119 612 fixture suites, offline
 npm run fixtures:verify     # generate them and validate them live
 node dist/src/cli/main.js audit-certificate-roles  # read-only PID/Wallet role audit
+node dist/src/cli/main.js reassess --list-key <key> [--sequence <n> | --all]  # re-run the Trust Inspector
 ```
 
 `task build`, `task test`, `task lint`, `task format` and `task run` wrap the
@@ -716,6 +725,23 @@ Calls are **automatic** at exactly one point: publishing a version, when
 `TLP_INSPECTOR_URL` is configured. The complete response is stored as
 `inspector.json` beside the version and the derived summary drives the version
 page. There is no background re-evaluation.
+
+A stored evaluation is the verdict of the Inspector as it was at publication.
+After the Inspector changes, re-run it explicitly — from the version page's
+**Re-assess** button (administrators) or from the CLI:
+
+```bash
+node dist/src/cli/main.js reassess --list-key eu_wallet_providers           # latest version
+node dist/src/cli/main.js reassess --list-key eu_wallet_providers --sequence 2
+node dist/src/cli/main.js reassess --list-key eu_wallet_providers --all     # every version
+```
+
+Both work for TS 119 602 and TS 119 612 lists. The stored, integrity-checked
+artifact is submitted again and `inspector.json` is replaced; for an
+intentionally broken version the Inspector comparison in `fixture.json` is
+recomputed against the same expectations. Nothing else in the version changes.
+An Inspector that cannot be reached, or `TLP_INSPECTOR_URL` set to empty, leaves
+the stored evaluation untouched; the CLI then exits `7` and names the reason.
 
 An **explicit** live validation of the fixture suites is:
 
