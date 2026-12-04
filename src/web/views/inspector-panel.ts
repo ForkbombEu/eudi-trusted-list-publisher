@@ -109,7 +109,8 @@ export function inspectorPanelHtml(
   const failures = summary.locallyDecidableFailures ?? [];
   const failureList =
     failures.length > 0
-      ? `<ul class="inspector-failures">${failures
+      ? `<p><strong>Failed checks:</strong></p>
+<ul class="inspector-failures">${failures
           .map((failure) => `<li>${escapeHtml(failure)}</li>`)
           .join("")}</ul>`
       : "";

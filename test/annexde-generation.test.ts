@@ -508,6 +508,7 @@ describe("version page Inspector panel", () => {
         locallyDecidableFailures: ["ts119602.pointer.web_fresh", "a<b"],
       },
     });
+    expect(html).toContain("<strong>Failed checks:</strong>");
     expect(html).toContain("ts119602.pointer.web_fresh");
     expect(html).toContain("a&lt;b");
     expect(html).not.toContain("kv-table");
