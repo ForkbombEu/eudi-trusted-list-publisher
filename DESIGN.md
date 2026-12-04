@@ -1507,8 +1507,10 @@ rather than in a third bar.
 
 Signer trust is never evaluated (SPECS.md, Trust boundary), so no table gives
 it a column of identical cells: the Catalogue states it once, in the **Trust
-not evaluated** notice above the table, beside the per-row **Signature**
-column.
+not evaluated** notice above the table. For the same reason the Catalogue has
+no signature column: a version is only stored with a verified signature, so a
+healthy list would always read valid, and a broken fixture whose signature
+fails is already flagged in the **Broken** column.
 
 ### Project exceptions
 
