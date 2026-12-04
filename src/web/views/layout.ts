@@ -34,7 +34,10 @@ export interface PageHero {
   description?: string;
   /** Buttons for the action row: `btn-lg btn-on-primary`, then `btn-lg btn-outline-on-primary`. */
   actions?: string;
-  /** Meta line as HTML: licence, version, last update; versions and dates take `.data`. */
+  /**
+   * Meta line as HTML: licence, version, last update; versions take `.data`.
+   * A block, so it can hold an inline control such as the version picker.
+   */
   meta?: string;
   /** Flow cards beside the intro; landing pages only. */
   flow?: readonly HeroFlowStep[];
@@ -53,7 +56,7 @@ export function pageHero(hero: PageHero): string {
     : "";
   const meta = hero.meta
     ? `
-    <p class="hero-meta">${hero.meta}</p>`
+    <div class="hero-meta">${hero.meta}</div>`
     : "";
   const intro = `
     <header class="section-intro">

@@ -8,6 +8,7 @@ import { parseFixtureMetadata } from "../../core/defects/fixture-metadata.js";
 import type { ProfileFamily } from "../../core/profiles/registry.js";
 import { stageLabel } from "./broken-list.js";
 import { panelHead } from "./layout.js";
+import { displayDateTime } from "./version-picker.js";
 import type { TrustedListDownload } from "./trusted-list-page.js";
 
 /**
@@ -89,7 +90,7 @@ export function inspectorDescriptionHtml(
   const inspector = /^https?:\/\//i.test(inspectorBaseUrl)
     ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`
     : `<code>${url}</code>`;
-  return `<p>Assessed by ${inspector}. Last time checked: <span class="data">${escapeHtml(evaluatedAt)}</span>.</p>`;
+  return `<p>Assessed by ${inspector}. Last time checked: ${escapeHtml(displayDateTime(evaluatedAt))}.</p>`;
 }
 
 /**
@@ -159,10 +160,11 @@ function bindingSentence(family: ProfileFamily | undefined): string {
   return "This publisher implements the TS 119 602 JSON binding with Compact JAdES for every profile and produces no XML rendition; only the Pub-EAA profile (Annex H) also permits an XML binding.";
 }
 
-/** What the TS 119 602 downloads are, so nobody mistakes decoded JSON for the
- * signed publication or expects an XML artifact from a profile that has none. */
+/** What the TS 119 602 downloads are, kept short, so nobody mistakes decoded
+ * JSON for the signed publication or expects an XML artifact from a profile
+ * that has none. */
 export function jsonDownloadsNote(family: ProfileFamily | undefined): string {
-  return `<p>The JSON download is the decoded, unsigned LoTE. The Compact JAdES download is the signed publication and the artifact to use for signature validation: its nonempty payload is that JSON. ${bindingSentence(family)} The XML/XAdES artifacts this publisher serves are its TS 119 612 Trusted Lists.</p>`;
+  return `<p>The JSON is the decoded, unsigned LoTE; the Compact JAdES is the signed publication to validate. ${bindingSentence(family)}</p>`;
 }
 
 /** The XML-rendition 404 for a TS 119 602 version, worded for its profile. */

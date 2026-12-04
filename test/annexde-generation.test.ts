@@ -49,6 +49,7 @@ import {
   jsonVersionDownloads,
 } from "../src/web/views/inspector-panel.js";
 import { createListFormHtml } from "../src/web/views/list-creation.js";
+import { displayDateTime } from "../src/web/views/version-picker.js";
 import type { LoTEDocument } from "../src/core/model/types.js";
 
 const fixture = (name: string): string =>
@@ -494,8 +495,17 @@ describe("version page Inspector panel", () => {
     const description = inspectorDescriptionHtml(evaluation);
     expect(description).toContain('href="https://inspector.test"');
     expect(description).toContain("Last time checked");
-    expect(description).toContain("2026-07-30T10:00:00Z");
+    expect(description).toContain("30 Jul 2026, 10:00");
     expect(inspectorPanelHtml(evaluation)).toBe("");
+  });
+
+  it("writes ISO and X.509 timestamps in the one date-time format", () => {
+    expect(displayDateTime("2026-12-01T09:06:30Z")).toBe("01 Dec 2026, 09:06");
+    /* X509Certificate.validFrom pads a one-digit day with a space. */
+    expect(displayDateTime("Dec  1 09:06:30 2026 GMT")).toBe(
+      "01 Dec 2026, 09:06",
+    );
+    expect(displayDateTime("unknown")).toBe("unknown");
   });
 
   it("lists the locally decidable failures and nothing else", () => {

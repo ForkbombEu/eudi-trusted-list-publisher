@@ -360,13 +360,13 @@ describe("Web UI", () => {
     expect(list.body).not.toContain("hero-facts");
     expect(list.body).not.toContain("Trusted List Family:");
     expect(list.body).not.toContain("<th>Sequence</th>");
+    /* One version: the hero names it, with nothing to pick. */
     expect(list.body).toContain(
-      '<option value="1" selected>1 · 01/01/2026 · latest</option>',
+      '<span>Version <span class="data">1</span></span>',
     );
+    expect(list.body).not.toContain('class="version-picker"');
     expect(list.body).toContain("Trusted Entity Name (TEName)");
-    expect(list.body).toContain(
-      "Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.",
-    );
+    expect(list.body).not.toContain('class="trust-notice"');
 
     const version = await httpGet(`/lists/${storedKey}/versions/1`);
     expect(version.status).toBe(200);
@@ -379,8 +379,9 @@ describe("Web UI", () => {
     expect(version.body).not.toContain("chip-standard");
     expect(version.body).not.toContain("hero-facts");
     expect(version.body).not.toContain("Trusted List Family:");
+    expect(version.body).not.toContain('class="trust-notice"');
     expect(version.body).toContain(
-      "Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.",
+      "this publisher builds no certification path and makes no trust decision",
     );
     expect(version.body).toContain("Trusted Entity Name (TEName)");
     expect(version.body).not.toContain("ServiceTypeIdentifier:");

@@ -333,8 +333,7 @@ a:has(.list-name) {
   margin-top: var(--space-5);
 }
 
-.onboarding-grid .card + .card,
-.metric-grid .card + .card {
+.onboarding-grid .card + .card {
   margin-top: 0;
 }
 
@@ -898,12 +897,80 @@ textarea:focus {
   margin-top: var(--space-8);
 }
 
-.page-section .metric-grid {
-  margin-top: var(--space-6);
-}
-
 .page-section .link-cards {
   margin-bottom: var(--space-8);
+}
+
+/*
+  The Trusted List page is a record to scan, not a landing page (DESIGN.md
+  §20): its sections share one wash and a tighter rhythm, so the rule under
+  each section intro is what separates them.
+*/
+.tl-page .page-section {
+  padding: var(--space-12) 0 0;
+}
+
+.tl-page .page-section:last-child {
+  padding-bottom: var(--space-16);
+}
+
+.tl-page .section-intro {
+  margin-bottom: var(--space-6);
+}
+
+.tl-page .link-cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* The version shown, in the hero's meta line: picker, latest, dates. */
+.tl-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  font-size: var(--fs-base);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.tl-version a {
+  color: inherit;
+}
+
+/* On a phone the line wraps, so the gap separates the items, not the dots. */
+@media (max-width: 768px) {
+  .tl-page .link-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .tl-version > [aria-hidden="true"] {
+    display: none;
+  }
+}
+
+/*
+  A badge inside a title — the Broken badge in the hero, the Inspector verdict
+  in its section intro — keeps its own spacing rather than the title's tight
+  display tracking, and sits on the title's middle line.
+*/
+.section-intro-title .badge {
+  letter-spacing: normal;
+  vertical-align: middle;
+}
+
+.version-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+/* A light control on the indigo hero, like the Download button beside it. */
+.version-picker select {
+  width: auto;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border-color: transparent;
+  font-size: var(--fs-sm);
 }
 
 /* --- Trusted List creation --- */

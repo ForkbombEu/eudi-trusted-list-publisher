@@ -1451,7 +1451,8 @@ application** when the data-collection GUI is enabled and **Browse the lists**
 that is not served.
 
 **Every other page is operational: the intro, and actions where the page has a
-next step.** No meta line, flow cards, fact strip or chips appear in its hero.
+next step.** No meta line, flow cards, fact strip or chips appear in its hero;
+the one exception is the Trusted List page's meta line, below.
 The onboarding page offers **Choose a family** and **Create a certificate**; the
 API documentation offers opening the reference and downloading
 `openapi.yaml`; the intentionally broken list confirmation offers opening the
@@ -1464,39 +1465,48 @@ evidence; the onboarding families; the administration groups, configured lists
 and applications.
 
 **A Trusted List and its versions share one page** (`/lists/<key>`), laid out
-the same way for both standards. The hero names the list and its actions are
-the version's main downloads: **Download JSON** or **Download XML**, and
-**Inspector report**. Then one section per group, alternating lavender and
-white:
+the same way for both standards. It is a record to scan, not a landing page,
+so nothing on it is said twice. The hero names the list, gives its list key
+and offers one action, the version's main artifact: **Download JSON** or
+**Download XML**. It is the one operational page with a **meta line**, which
+names the version shown: `Version <n>`, a **Latest** badge (or, on an older
+version, a link *Latest is version <m>*), and the issue and next-update times.
+A list with more than one version turns `Version <n>` into the **version
+picker**: a small white select, newest first, each option
+`<n> · <issue date-time>`, the latest marked `· latest`. Choosing a version
+moves to its permanent URL `/lists/<key>/versions/<n>`: the select submits on
+change, and without script a **Show** button inside `<noscript>` submits
+`?version=<n>`, which the server redirects there. Then one section per group:
 
-1. **Version** — the section intro titles the version (`Version <n>`) with a
-   **Latest** badge aside when it is the latest, and gives its issue and next
-   update dates (`DD/MM/YYYY`). Under it, the **version picker**: a
-   [§11](#form-row) form row with a growing `Choose a version` select — newest
-   first, each option `<n> · <DD/MM/YYYY issue date>`, the latest marked
-   `· latest` — and a **Show** button. Choosing a version moves to its permanent
-   URL `/lists/<key>/versions/<n>`, which renders the same page with that
-   version selected: the select submits on change, and without script **Show**
-   submits `?version=<n>`, which the server redirects there. An older version
-   adds a notice naming the latest. The **Trust not evaluated** notice follows,
-   then four metric cards: entities (providers for XML), services, signature
-   (`Valid`/`Invalid`) and the Trust Inspector verdict.
+1. **Trust Inspector** — first, because the verdict is what a reader looks
+   for. No card: the verdict pill beside the title, a one-line description
+   linking the Inspector and the last time it checked, and only the errors
+   below. A broken version adds, without a heading, the expected failed checks
+   that were not reported and the unexpected failed checks that were, each as
+   a labelled list, or one sentence saying the report matches the applied
+   defects.
 2. The broken-list explanation, for a broken version only.
-3. **Trust Inspector** — no card: the verdict pill beside the title, a one-line
-   description linking the Inspector and the last time it checked, and only the
-   errors below. A broken version adds, without a heading, the expected failed
-   checks that were not reported and the unexpected failed checks that were,
-   each as a labelled list, or one sentence saying the report matches the
-   applied defects.
-4. **Entities & Services** — the scoreboard table, with a count chip.
-5. **Details** — List Information, Signature & Validation and Signing
-   Certificate as key–value tables under sub-headings, on the section.
-6. **Downloads** — the artifacts as link cards (label, then the URL in
-   `.link-card-url`), then the Artifact Hashes table under a sub-heading.
+3. **Entities & Services** — the scoreboard table, with a count chip.
+4. **Details** — List Information, Signature & Validation and Signing
+   Certificate as key–value tables under sub-headings, on the section. They
+   leave out what the hero already says (list key, scheme name, issue and next
+   update). Signature & Validation states once that signer trust is not
+   evaluated, and why; the page carries no separate banner for it.
+5. **Downloads** — a short note on the artifacts, the artifacts as link cards
+   two to a row (label, then the URL in `.link-card-url`), then the Artifact
+   Hashes table under a sub-heading.
 
-Data is never boxed in cards on this page; there is no version table and no
-band of its own for the picker. `src/web/views/trusted-list-page.ts` renders
-the page; each standard supplies its rows.
+**Its sections share the lavender wash and a tighter rhythm** (`.tl-page` in
+`app.css`): 48px above each section intro instead of 96px around every
+section, and 24px under the intro. The rule under each intro is what separates
+the sections, so the page reads as one record instead of a stack of bands.
+Every time on the page — the meta line, the Inspector's last check, signing
+time and certificate validity — uses the `DD MMM YYYY, HH:mm` date-time format
+of [§3](#numbers-dates-formatting), in UTC.
+
+Data is never boxed in cards on this page, and it has no version table and no
+metric cards. `src/web/views/trusted-list-page.ts` renders the page; each
+standard supplies its rows.
 
 **The Certificate creation guide is a long page** ([§12](#long-page)): a
 contents bar, one anchored section per topic with its prose in `.prose`, and a
@@ -1814,28 +1824,29 @@ error, because a deprecated recognition is a normal end state.
 
 #### Version pages
 
-An XML version page follows the JSON version-page structure: **List
-Information**, **Signature & Validation**, **Signing Certificate**, **Trust
-Inspector**, **Entities & Services**, **Downloads** and **Artifact Hashes**.
+An XML version page follows the JSON version-page structure: **Trust
+Inspector**, **Entities & Services**, **List Information**, **Signature &
+Validation**, **Signing Certificate**, **Downloads** and **Artifact Hashes**.
 The Entities & Services section lists one row per `TSPName`, with each row's
 services showing the service name and service type together. The values remain
-XML-specific. Downloads offers **XML**, **SHA-256 digest** and
-**Inspector report** as primary buttons with the manifest as a plain link — the
-same shape as the JSON pages, naming the artifacts this list actually has. The
-copy never mentions JSON or Compact JAdES.
+XML-specific. Downloads offers **XML**, **SHA-256 digest**, **Inspector
+report** and the publication manifest as link cards — the same shape as the
+JSON pages, naming the artifacts this list actually has. The copy never
+mentions JSON or Compact JAdES.
 
 The Signature & Validation section states `signer trust: not_evaluated` in
 words: this publisher builds no certification path and makes no trust decision,
 and a page that showed a green signature without saying so would imply one.
 
-The latest version says it is also served at the stable
-`/lists/<key>/latest/trusted-list.xml` and `.sha2` URLs, so a reader knows there
-is an address that does not change.
+The latest version says, in the Downloads note, that it is also served under
+the stable `/lists/<key>/latest/` URLs, so a reader knows there is an address
+that does not change.
 
 The XML Trusted List page shows no family chips, list-key chip or **Allowed
 service profiles** label under its title. It is the same sectioned page as the
-JSON one: the Version section with its picker (newest first) and the **Trust not
-evaluated** notice comes first for every version shown.
+JSON one: the hero's meta line names the version (with the picker, newest
+first, when there is more than one), and the Trust Inspector section comes
+first for every version shown.
 
 #### Create XML Trusted List
 

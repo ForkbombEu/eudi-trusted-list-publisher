@@ -45,7 +45,7 @@ import {
   ICON_SIGNATURE,
 } from "./views/icons.js";
 import { PUBLISHER_VERSION } from "../core/version.js";
-import { displayDate } from "./views/version-picker.js";
+import { displayDate, displayDateTime } from "./views/version-picker.js";
 import {
   trustedListPageHtml,
   type TrustedListReassess,
@@ -102,7 +102,6 @@ import {
 } from "./views/tsl612-admin.js";
 import { COUNTRY_CODES } from "../core/model/country-code.js";
 import { createTrustedListFormHtml } from "./views/tsl612-list-creation.js";
-import { listChip } from "./views/colors.js";
 import { parseInspectorEvaluation as parseTslInspector } from "./views/inspector-panel.js";
 
 const MIME: Record<string, string> = {
@@ -1938,13 +1937,11 @@ ${pageSection(
         manifest.publicationProfile !== undefined
           ? versions.slice(-1)
           : versions;
-      const family = profileForLoTEType(manifest.loteType)?.family;
       const fixtureMetadata = s.readFixtureMetadata(listKey, sequence);
       const defectIds = defectIdsFromFixture(fixtureMetadata);
       const loteData = await s.loadVersionBytes(listKey, sequence, "lote");
       let entityRows = "";
       let entityCount = 0;
-      let serviceCount = 0;
       let schemeName = listKey;
       if (loteData) {
         try {
@@ -1953,7 +1950,6 @@ ${pageSection(
           const entities = doc?.LoTE?.TrustedEntitiesList ?? [];
           entityCount = entities.length;
           for (const e of entities) {
-            serviceCount += e?.TrustedEntityServices?.length ?? 0;
             const names =
               e?.TrustedEntityInformation?.TEName?.map((n: { value: string }) =>
                 escapeHtml(n.value),
@@ -1981,7 +1977,6 @@ ${pageSection(
       const evaluation = parseInspectorEvaluation(
         s.readInspectorEvaluation(listKey, sequence),
       );
-      const base = `/api/v1/lists/${encodeURIComponent(listKey)}/versions/${sequence}`;
       const downloads = jsonVersionDownloads(listKey, sequence);
       const reassess = reassessControl(view, listKey, sequence);
       sendHtml(
@@ -1998,22 +1993,7 @@ ${pageSection(
             nextUpdate: manifest.nextUpdateDate,
             broken: defectIds.length > 0,
             brokenSection: brokenListSectionHtml(defectIds),
-            metrics: [
-              { value: String(entityCount), label: "Entities" },
-              { value: String(serviceCount), label: "Services" },
-              {
-                value: manifest.signatureValid ? "Valid" : "Invalid",
-                label: "Signature",
-              },
-              {
-                value: evaluation
-                  ? inspectorStatusLabel(evaluation.summary, evaluation.report)
-                  : "Unavailable",
-                label: "Trust Inspector",
-              },
-            ],
             primaryDownload: downloads[0]!,
-            inspectorHref: `${base}/inspector`,
             inspector: evaluation,
             fixtureExpectations: fixtureExpectationsHtml(fixtureMetadata),
             ...(reassess ? { reassess } : {}),
@@ -2024,11 +2004,8 @@ ${pageSection(
             details: `
 <h3 class="subsection-heading">List Information</h3>
 <table class="kv-table">
-<tr><th>Trusted List</th><td>${listChip(manifest.listKey)}</td></tr>
 <tr><th>LoTE Identifier</th><td><code>${escapeHtml(manifest.loteIdentifier)}</code></td></tr>
 <tr><th>Sequence Number</th><td>${manifest.sequenceNumber}</td></tr>
-<tr><th>Issue Date</th><td>${escapeHtml(manifest.issueDate)}</td></tr>
-<tr><th>Next Update</th><td>${escapeHtml(manifest.nextUpdateDate)}</td></tr>
 <tr><th>Scheme Operator</th><td>${escapeHtml(manifest.schemeOperatorName)}</td></tr>
 <tr><th>Territory</th><td>${escapeHtml(manifest.territory)}</td></tr>
 ${
@@ -2037,24 +2014,26 @@ ${
 <tr><th>Media Type</th><td><code>${escapeHtml(loteMediaType(manifest))}</code></td></tr>`
     : ""
 }
-<tr><th>Publication Timestamp</th><td>${escapeHtml(manifest.publicationTimestamp)}</td></tr>
+<tr><th>Publication Timestamp</th><td>${escapeHtml(displayDateTime(manifest.publicationTimestamp))}</td></tr>
 </table>
 <h3 class="subsection-heading">Signature &amp; Validation</h3>
 <table class="kv-table">
 <tr><th>Signature Valid</th><td>${manifest.signatureValid ? "&#x2705; Yes" : "&#x274C; No"}</td></tr>
 <tr><th>ETSI Schema Valid</th><td>${manifest.etsiSchemaValid ? "&#x2705; Yes" : "&#x274C; No"}</td></tr>
-<tr><th>Signer Trust</th><td><strong>not evaluated</strong></td></tr>
+<tr><th>Signer Trust</th><td>not evaluated — signatures are verified cryptographically, but this publisher builds no certification path and makes no trust decision</td></tr>
 </table>
 <h3 class="subsection-heading">Signing Certificate</h3>
 <table class="kv-table">
 <tr><th>Subject</th><td>${escapeHtml(manifest.certificateSubject)}</td></tr>
 <tr><th>Issuer</th><td>${escapeHtml(manifest.certificateIssuer)}</td></tr>
-<tr><th>Valid From</th><td>${escapeHtml(manifest.certificateValidFrom)}</td></tr>
-<tr><th>Valid To</th><td>${escapeHtml(manifest.certificateValidTo)}</td></tr>
+<tr><th>Valid From</th><td>${escapeHtml(displayDateTime(manifest.certificateValidFrom))}</td></tr>
+<tr><th>Valid To</th><td>${escapeHtml(displayDateTime(manifest.certificateValidTo))}</td></tr>
 <tr><th>SHA-256</th><td><code>${escapeHtml(manifest.signingCertificateSha256)}</code></td></tr>
 </table>`,
             downloads,
-            downloadsNote: jsonDownloadsNote(family),
+            downloadsNote: jsonDownloadsNote(
+              profileForLoTEType(manifest.loteType)?.family,
+            ),
             hashes: `<table class="kv-table">
 <tr><th>Compact JAdES SHA-256</th><td><code>${escapeHtml(manifest.compactJadesSha256)}</code></td></tr>
 <tr><th>LoTE JSON SHA-256</th><td><code>${escapeHtml(manifest.loteJsonSha256)}</code></td></tr>

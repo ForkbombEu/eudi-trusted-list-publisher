@@ -346,37 +346,35 @@ describe("XML Trusted List creation and publication visibility", () => {
     expect(row).toContain('class="chip-group"');
   });
 
-  it("opens the list on its latest version, chosen by the version picker", async () => {
+  it("opens the list on its latest version, named in the hero", async () => {
     const html = await (await get(`/lists/${combinedList()}`)).text();
     /* Family, standard and format chips belong to the Catalogue row only. */
     expect(html).not.toContain("chip-family--");
     expect(html).not.toContain("hero-facts");
     expect(html).not.toContain("Allowed service profiles:");
-    /* No version table: the picker selects, the page shows that version. */
+    /* No version table, no metric cards, no "Trust not evaluated" banner. */
     expect(html).not.toContain("<th>Sequence</th>");
-    expect(html).toContain(
-      `<form class="form-row version-picker" method="get" action="/lists/${combinedList()}">`,
+    expect(html).not.toContain('class="metric-grid"');
+    expect(html).not.toContain('class="trust-notice"');
+    /*
+      The hero's meta line names the version, says it is the latest and gives
+      its dates. One version leaves nothing to pick, so there is no select.
+    */
+    const meta = html.slice(
+      html.indexOf('<div class="tl-version">'),
+      html.indexOf("</section>"),
     );
-    /* The picker sits in the version section, under its intro and beside its metrics. */
-    const versionSection = html.slice(
-      html.indexOf('<h2 class="section-intro-title">Version'),
-      html.indexOf('class="metric-grid"'),
+    expect(meta).toContain('<span>Version <span class="data">1</span></span>');
+    expect(meta).toContain('<span class="badge badge-assurance">Latest</span>');
+    expect(meta).toMatch(/Issued \d{2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}/);
+    expect(html).not.toContain('class="version-picker"');
+    /* The verdict comes first, before the data. */
+    expect(html.indexOf("Trust Inspector <span")).toBeLessThan(
+      html.indexOf("Entities &amp; Services"),
     );
-    expect(versionSection).toContain(
-      '<span class="badge badge-assurance">Latest</span>',
-    );
-    expect(versionSection).toContain('class="form-row version-picker"');
-    expect(html).toContain('<span class="eyebrow">Providers</span>');
-    expect(html).toMatch(
-      /<option value="1" selected>1 · \d{2}\/\d{2}\/\d{4} · latest<\/option>/,
-    );
-    expect(html).not.toContain("You are viewing version");
     expect(html).toContain("List Information");
     expect(html).toContain(
       `href="/api/v1/lists/${combinedList()}/versions/1/trusted-list.xml"`,
-    );
-    expect(html).toContain(
-      "Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.",
     );
   });
 
@@ -414,8 +412,10 @@ describe("XML Trusted List creation and publication visibility", () => {
     );
     expect(html).not.toContain("chip-family--");
     expect(html).not.toContain("hero-facts");
+    /* No "Trust not evaluated" banner: Details states it once, with the reason. */
+    expect(html).not.toContain('class="trust-notice"');
     expect(html).toContain(
-      "Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.",
+      "this publisher builds no certification path and makes no trust decision",
     );
     expect(html).not.toContain("Allowed service profiles:");
     expect(html).toContain("List Information");
@@ -580,7 +580,7 @@ describe("a combined-profile XML list after onboarding", () => {
     ).text();
     expect(olderHtml).toMatch(/<option value="1" selected>/);
     expect(olderHtml).toContain(
-      `You are viewing version 1. The latest is <a href="/lists/${combinedList()}">version 2</a>.`,
+      `<a href="/lists/${combinedList()}">Latest is version 2</a>`,
     );
 
     const versionHtml = await (

@@ -125,11 +125,11 @@ List** column names each list by the same title its page carries — its
 published SchemeName, else its list key — as plain text in its family's
 colour, so only the family column carries a filled chip.
 Each Trusted List has one page, `/lists/<key>`, titled by its published
-SchemeName (for example `EU:Wallet Providers`) with the list key beneath it. A
-**Version** section at the top names the version shown, with its dates, a
-version picker — the latest by default — and four metric cards; Trust
-Inspector, Entities & Services, Details and Downloads follow as sections of
-their own. The Trust Inspector section separates the local-check outcome from the
+SchemeName (for example `EU:Wallet Providers`) with the list key beneath it.
+Under the download button, one line names the version shown — with a version
+picker when there is more than one, the latest by default — and its issue and
+next-update times. Trust Inspector comes first, then Entities & Services,
+Details and Downloads. The Trust Inspector section separates the local-check outcome from the
 completeness of the assessment in its verdict pill: **Pass** requires a final
 `conformant` verdict, a list with no local failure but an inconclusive or
 not-checked assessment reads **No local failures**, and **Unavailable** means no

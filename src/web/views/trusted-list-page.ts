@@ -1,12 +1,14 @@
 /**
  * The one page of a Trusted List, shared by both standards (DESIGN.md §20).
  *
- * The hero names the list and offers its main downloads. The first section is
- * the version: its title, dates, the version picker and a row of metric cards.
- * The data follows in sections of its own, laid out on the section in the
- * table style rather than inside cards: a card is kept only for the downloads,
- * which are link cards (DESIGN.md §8, §11). The Trust Inspector section is
- * not a card: its verdict pill sits beside the title and only errors follow.
+ * The page is a record to scan, not a landing page. The hero names the list,
+ * offers its main artifact and, in its meta line, the version shown: the
+ * picker, whether it is the latest, and its dates. The Trust Inspector verdict
+ * follows straight away, then the broken-list explanation for a broken version,
+ * the entities, the details and the downloads, all on one wash with a tighter
+ * rhythm than the landing pages (`.tl-page`). Data is laid out on the section
+ * in the table style; the only cards are the download link cards (DESIGN.md
+ * §8, §11).
  */
 import { countChip, pageHero, pageSection } from "./layout.js";
 import { brokenBadge } from "./broken-list.js";
@@ -17,16 +19,10 @@ import {
 } from "./inspector-panel.js";
 import type { InspectorEvaluation } from "../../core/inspector/inspector.js";
 import {
-  displayDate,
+  displayDateTime,
   versionPickerHtml,
   type PickerVersion,
 } from "./version-picker.js";
-
-export interface TrustedListMetric {
-  /** A measure, or a one-word state such as `Valid`. */
-  readonly value: string;
-  readonly label: string;
-}
 
 export interface TrustedListDownload {
   readonly label: string;
@@ -40,18 +36,15 @@ export interface TrustedListPage {
   /** Published SchemeName, or the list key when the list has none. */
   readonly schemeName: string;
   readonly sequenceNumber: number;
-  /** Every published version, oldest first. */
+  /** Every published version, oldest first, never empty. */
   readonly versions: readonly PickerVersion[];
   readonly issueDate: string;
   readonly nextUpdate: string;
   readonly broken: boolean;
   /** `brokenListSectionHtml()` for this version; empty when it is healthy. */
   readonly brokenSection: string;
-  readonly metrics: readonly TrustedListMetric[];
-  /** The hero's main action, e.g. the JSON or XML artifact. */
+  /** The hero's one action, the JSON or XML artifact. */
   readonly primaryDownload: TrustedListDownload;
-  /** `/api/v1/…/inspector` of this version. */
-  readonly inspectorHref: string;
   /** The stored evaluation; null when none is stored for this version. */
   readonly inspector: InspectorEvaluation | null;
   /** `fixtureExpectationsHtml()` for this version; empty when it is healthy. */
@@ -67,7 +60,7 @@ export interface TrustedListPage {
   /** Tables, each under an `h3.subsection-heading`. */
   readonly details: string;
   readonly downloads: readonly TrustedListDownload[];
-  /** One paragraph on the artifacts, as HTML. */
+  /** One line on the artifacts, as HTML. */
   readonly downloadsNote: string;
   /** The artifact hash table. */
   readonly hashes: string;
@@ -111,36 +104,22 @@ function downloadAttribute(download: TrustedListDownload): string {
 }
 
 export function trustedListPageHtml(page: TrustedListPage): string {
-  const latest = page.versions[page.versions.length - 1]?.sequenceNumber;
+  const latest = page.versions[page.versions.length - 1]!.sequenceNumber;
+  const latestNote =
+    page.sequenceNumber === latest
+      ? '<span class="badge badge-assurance">Latest</span>'
+      : `<a href="/lists/${encodeURIComponent(page.listKey)}">Latest is version ${latest}</a>`;
   const hero = pageHero({
     title: `${escape(page.schemeName)}${page.broken ? ` ${brokenBadge()}` : ""}`,
     description: `<p>Trusted List <span class="data">${escape(page.listKey)}</span></p>`,
-    actions: `<a class="btn btn-lg btn-on-primary" href="${page.primaryDownload.href}"${downloadAttribute(page.primaryDownload)}>Download ${escape(page.primaryDownload.label)}</a>
-<a class="btn btn-lg btn-outline-on-primary" href="${page.inspectorHref}?view=1">Inspector report</a>`,
+    actions: `<a class="btn btn-lg btn-on-primary" href="${page.primaryDownload.href}"${downloadAttribute(page.primaryDownload)}>Download ${escape(page.primaryDownload.label)}</a>`,
+    meta: `<div class="tl-version">${[
+      versionPickerHtml(page.listKey, page.versions, page.sequenceNumber),
+      latestNote,
+      `<span>Issued ${escape(displayDateTime(page.issueDate))}</span>`,
+      `<span>Next update ${escape(displayDateTime(page.nextUpdate))}</span>`,
+    ].join('<span aria-hidden="true">·</span>')}</div>`,
   });
-
-  const version = pageSection(
-    `
-${versionPickerHtml(page.listKey, page.versions, page.sequenceNumber)}
-<div class="trust-notice"><strong>Trust not evaluated.</strong> Signatures are verified cryptographically but signer trust is not evaluated by this tool.</div>
-<div class="metric-grid">${page.metrics
-      .map(
-        (metric) => `
-  <div class="card"><strong class="metric-value">${escape(metric.value)}</strong><span class="eyebrow">${escape(metric.label)}</span></div>`,
-      )
-      .join("")}
-</div>`,
-    {
-      intro: {
-        title: `Version <span class="data">${page.sequenceNumber}</span>`,
-        aside:
-          page.sequenceNumber === latest
-            ? '<span class="badge badge-assurance">Latest</span>'
-            : "",
-        description: `<p>Issued <span class="data">${escape(displayDate(page.issueDate))}</span> · next update <span class="data">${escape(displayDate(page.nextUpdate))}</span></p>`,
-      },
-    },
-  );
 
   const links = page.downloads
     .map(
@@ -152,27 +131,33 @@ ${versionPickerHtml(page.listKey, page.versions, page.sequenceNumber)}
     )
     .join("");
 
-  return `${hero}${version}${page.brokenSection}${pageSection(
+  const inspector = pageSection(
     `${reassessNoticeHtml(page.reassess)}${inspectorPanelHtml(page.inspector)}${page.fixtureExpectations}`,
     {
-      white: true,
       intro: {
         title: `Trust Inspector ${inspectorVerdictHtml(page.inspector)}`,
         aside: reassessFormHtml(page.reassess),
         description: inspectorDescriptionHtml(page.inspector),
       },
     },
-  )}${pageSection(page.entities, {
+  );
+  const entities = pageSection(page.entities, {
     intro: {
       title: "Entities &amp; Services",
       aside: countChip(page.entityCount),
     },
-  })}${pageSection(page.details, { white: true, intro: { title: "Details" } })}${pageSection(
+  });
+  const details = pageSection(page.details, { intro: { title: "Details" } });
+  const downloads = pageSection(
     `
 <nav class="link-cards" aria-label="Downloads">${links}
 </nav>
 <h3 class="subsection-heading">Artifact Hashes</h3>
 ${page.hashes}`,
     { intro: { title: "Downloads", description: page.downloadsNote } },
-  )}`;
+  );
+
+  return `${hero}
+<div class="tl-page">${inspector}${page.brokenSection}${entities}${details}${downloads}
+</div>`;
 }
