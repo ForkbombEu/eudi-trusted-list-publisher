@@ -615,7 +615,8 @@ The most-used pattern in the product. Memorize it.
 
 - The title in `--brand-primary`, h2 size, **no trailing colon**.
 - A 1px rule in `--border-strong` under the title row.
-- An optional count chip, or a "See all ↗" link, at the end of the title row.
+- An optional count chip, a "See all ↗" link, or the section's one outline `md`
+  action button, at the end of the title row.
 - One or two description paragraphs in `--fg-muted`, at most 720px wide.
 - Inside the hero band the same markup is the page title: no rule, white, at
   hero size.
@@ -1612,9 +1613,10 @@ conformance. Unavailable never renders as conformance: the level reads "not
 evaluated" and the card says why.
 
 For a signed-in administrator, and only when an Inspector is configured, the
-section ends with one outline `md` **Re-assess** button and a line of field help
-saying that it submits the published artifact again and replaces the evaluation,
-and that the version does not change. Every other reader sees no control, so the
+section's title row ends with one outline `md` **Re-assess** button, and the
+section description says that it submits the published artifact again and
+replaces the evaluation, and that the version does not change. Every other
+reader sees no control, so the
 page never offers an action it cannot run. Success returns to the same page,
 whose card is the visible result; a refused attempt keeps the old card and puts
 the reason in an error notice at the top of the section.

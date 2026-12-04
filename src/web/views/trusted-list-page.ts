@@ -82,13 +82,16 @@ function reassessNoticeHtml(reassess: TrustedListReassess | undefined): string {
     : "";
 }
 
+/** The Re-assess button, at the end of the Trust Inspector title row. */
 function reassessFormHtml(reassess: TrustedListReassess | undefined): string {
   return reassess
-    ? `
-<form class="inspector-actions" method="post" action="${escape(reassess.action)}">
-  <button class="btn btn-outline btn-md" type="submit">Re-assess</button>
-</form>
-<p class="field-help">Submits this version's published artifact to the Trust Inspector again and replaces the evaluation above. The published version does not change.</p>`
+    ? `<form class="section-intro-action" method="post" action="${escape(reassess.action)}"><button class="btn btn-outline btn-md" type="submit">Re-assess</button></form>`
+    : "";
+}
+
+function reassessHelpHtml(reassess: TrustedListReassess | undefined): string {
+  return reassess
+    ? "<p>Re-assess submits this version's published artifact to the Trust Inspector again and replaces the evaluation below. The published version does not change.</p>"
     : "";
 }
 
@@ -148,10 +151,14 @@ ${versionPickerHtml(page.listKey, page.versions, page.sequenceNumber)}
     .join("");
 
   return `${hero}${version}${page.brokenSection}${pageSection(
-    `${reassessNoticeHtml(page.reassess)}${page.inspector}${reassessFormHtml(page.reassess)}`,
+    `${reassessNoticeHtml(page.reassess)}${page.inspector}`,
     {
       white: true,
-      intro: { title: "Trust Inspector" },
+      intro: {
+        title: "Trust Inspector",
+        aside: reassessFormHtml(page.reassess),
+        description: reassessHelpHtml(page.reassess),
+      },
     },
   )}${pageSection(page.entities, {
     intro: {

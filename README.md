@@ -133,7 +133,7 @@ completeness of the assessment: **Pass** requires a final `conformant` verdict,
 a list with no local failure but an inconclusive or not-checked assessment reads
 **No local failures**, and **Unavailable** means no verdict was reached. An
 administrator signed in to
-`/admin` also sees a **Re-assess** button under the Inspector card when an
+`/admin` also sees a **Re-assess** button beside the Trust Inspector title when an
 Inspector is configured: it submits that version's published artifact to the
 Inspector again and replaces the stored evaluation, so a verdict reached by an
 older Inspector can be refreshed. The published version itself never changes,

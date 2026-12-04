@@ -302,7 +302,7 @@ a:has(.list-name) {
 }
 
 .panel-head > :is(h2, h3),
-.section-intro-title {
+.page-section .section-intro-title {
   margin: 0;
 }
 
@@ -868,6 +868,12 @@ textarea:focus {
   flex-wrap: wrap;
   gap: var(--space-3);
   margin-top: var(--space-4);
+}
+
+/* A section's one action, at the end of its title row (DESIGN.md §8). */
+.page-section .section-intro-action {
+  flex-shrink: 0;
+  margin: 0;
 }
 
 .inspector-failures {
