@@ -261,8 +261,6 @@ describe("Trusted List colour coding", () => {
     expect(rule).toMatch(/background:\s*none;/);
     expect(rule).toMatch(/border:\s*0;/);
     expect(rule).toMatch(/padding:\s*0;/);
-    /* A list key is an identifier, not code: Inter with the data features. */
-    expect(rule).toContain("font-feature-settings: var(--font-data-features);");
     expect(rule).not.toContain("monospace");
   });
 
@@ -498,7 +496,7 @@ describe("Auto-approval of onboarding applications", () => {
         .map((match) => match[0])
         .find((candidate) => candidate.includes("/lists/eu_test_authority"));
       expect(row).toContain(
-        '<span class="list-name list-name--wallet">eu_test_authority</span>',
+        '<span class="list-name list-name--wallet">EU:Test Wallet Providers</span>',
       );
       expect(row).not.toContain("chip-list--");
       expect(row).toContain("chip chip-family chip-family--wallet");

@@ -83,18 +83,18 @@ export function listNameColorClass(
 }
 
 /**
- * A single Trusted List named as plain text in its family's colour. A list key
- * is an identifier, not code, so it is set in Inter with the data features.
+ * A single Trusted List named as plain text in its family's colour, by the
+ * same title its page carries.
  *
  * The Catalogue already shows the family as a filled chip on the same row, so
- * a second filled chip for the list key would read as a badge inside a badge.
+ * a second filled chip for the list would read as a badge inside a badge.
  */
 export function listPlainName(
-  listKey: string,
+  name: string,
   family?: string | readonly string[],
 ): string {
   return `<span class="list-name ${listNameColorClass(family)}">${escape(
-    listKey,
+    name,
   )}</span>`;
 }
 

@@ -226,12 +226,11 @@ a .chip {
   The Catalogue names a list as plain text, not as a chip: the row already
   carries the family chip, so a filled list chip beside it would be a badge
   inside a badge. The colour is the family's chip text colour, so the plain
-  name still reads as belonging to that family. A list key is an identifier,
-  not code, so it is Inter with the data features (DESIGN.md §6).
+  name still reads as belonging to that family. It is the list's published
+  title, as on its page, so it is plain Inter rather than data type.
 */
 .list-name {
   font-family: var(--font-sans);
-  font-feature-settings: var(--font-data-features);
   font-weight: 500;
   background: none;
   border: 0;

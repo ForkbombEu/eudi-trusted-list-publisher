@@ -121,8 +121,9 @@ inputs, signatures and outputs, the standards, formats and interfaces — and
 offers **Start an application** (with the GUI enabled) and **Read the API
 docs**. In the Catalogue's **Trusted List Family** column, an XML list accepting
 both EAA and QEAA displays both family chips with a small gap. The **Trusted
-List** column names the list as plain text in its family's colour, so only the
-family column carries a filled chip.
+List** column names each list by the same title its page carries — its
+published SchemeName, else its list key — as plain text in its family's
+colour, so only the family column carries a filled chip.
 Each Trusted List has one page, `/lists/<key>`, titled by its published
 SchemeName (for example `EU:Wallet Providers`) with the list key beneath it. A
 **Version** section at the top names the version shown, with its dates, a

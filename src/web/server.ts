@@ -164,6 +164,19 @@ function loteSchemeName(doc: unknown): string | undefined {
   );
 }
 
+/**
+ * The title of a JSON list's page: its latest LoTE's SchemeName, else the
+ * list key when the LoTE is missing, unreadable or names no scheme.
+ */
+function jsonListTitle(lote: string | null, listKey: string): string {
+  if (lote === null) return listKey;
+  try {
+    return loteSchemeName(JSON.parse(lote)) ?? listKey;
+  } catch {
+    return listKey;
+  }
+}
+
 type OnboardingViews = typeof import("./views/onboarding.js");
 type OnboardingFormRenderer = (
   values?: Record<string, string>,
@@ -1806,7 +1819,7 @@ ${pageSection(
           );
           rows += `
       <tr${xmlDefectIds.length > 0 ? ' class="catalogue-row-broken"' : ""}>
-        <td><a href="/lists/${escapeHtml(key)}">${listPlainName(key, catalogueFamilies)}</a></td>
+        <td><a href="/lists/${escapeHtml(key)}">${listPlainName(summary.schemeName || key, catalogueFamilies)}</a></td>
         <td>${catalogueFamilies.length > 0 ? `<span class="chip-group">${catalogueFamilies.map((family) => familyChip(family)).join("")}</span>` : "&mdash;"}</td>
         <td>${versions.length}</td>
         <td>${escapeHtml(newest.issueDate)}</td>
@@ -1842,7 +1855,7 @@ ${pageSection(
           : "";
         rows += `
       <tr${defectIds.length > 0 ? ' class="catalogue-row-broken"' : ""}>
-        <td><a href="/lists/${escapeHtml(key)}">${listPlainName(key, family)}</a></td>
+        <td><a href="/lists/${escapeHtml(key)}">${listPlainName(jsonListTitle(await s.loadVersionBytes(key, latest.sequenceNumber, "lote"), key), family)}</a></td>
         <td>${family ? familyChip(family) : "&mdash;"}${profileChip ? ` ${profileChip}` : ""}</td>
         <td>${pilot ? 1 : index.versions.length}</td>
         <td>${escapeHtml(latest.issueDate)}</td>

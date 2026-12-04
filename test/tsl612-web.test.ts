@@ -331,9 +331,12 @@ describe("XML Trusted List creation and publication visibility", () => {
       .find((candidate) => candidate.includes(`/lists/${combinedList()}`));
 
     expect(row).toBeDefined();
-    /* The name is plain text in the colour of the first family it accepts. */
+    /*
+      The name is the list page's title, the published SchemeName, as plain
+      text in the colour of the first family it accepts.
+    */
     expect(row).toContain(
-      `<span class="list-name list-name--eaa">${combinedList()}</span>`,
+      '<span class="list-name list-name--eaa">IT:Combined Scheme Operator Trusted List</span>',
     );
     expect(row).not.toContain("chip-list--");
     expect(row).toContain("chip-family--eaa");

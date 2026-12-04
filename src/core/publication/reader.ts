@@ -51,6 +51,8 @@ export interface ListSummary {
   readonly family?: string;
   /** XML service profiles accepted by the list, where recorded. */
   readonly allowedServiceProfiles?: readonly string[];
+  /** XML: the latest version's published SchemeName, which titles its page. */
+  readonly schemeName?: string;
   readonly schemeOperatorName?: string;
   readonly territory?: string;
   readonly publicationProfile?: PublicationProfileId;
@@ -164,6 +166,7 @@ export class PublicationReader {
         schemeOperatorName:
           latest.artifacts.manifest.trustedList.schemeOperatorName,
         territory: latest.artifacts.manifest.trustedList.schemeTerritory,
+        schemeName: latest.artifacts.manifest.trustedList.schemeName,
       };
     }
 
