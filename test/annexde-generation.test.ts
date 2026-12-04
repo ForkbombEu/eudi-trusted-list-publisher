@@ -490,7 +490,7 @@ describe("version page Inspector panel", () => {
     const verdict = inspectorVerdictHtml(evaluation);
     expect(verdict).toContain("No local failures");
     expect(verdict).not.toContain(
-      '<span class="badge badge-assurance inspector-status">Pass</span>',
+      '<span class="badge badge-assurance">Pass</span>',
     );
     const description = inspectorDescriptionHtml(evaluation);
     expect(description).toContain('href="https://inspector.test"');

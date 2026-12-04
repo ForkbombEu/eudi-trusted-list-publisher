@@ -56,7 +56,7 @@ const ASSESSMENT_BADGE: Readonly<
  * an inconclusive or not-checked report cannot be mistaken for conformance.
  */
 export function inspectorBadgeHtml(assessment: InspectorAssessment): string {
-  return `<span class="badge ${ASSESSMENT_BADGE[assessment.overall]} inspector-status">${inspectorAssessmentLabel(assessment)}</span>`;
+  return `<span class="badge ${ASSESSMENT_BADGE[assessment.overall]}">${inspectorAssessmentLabel(assessment)}</span>`;
 }
 
 /**
@@ -67,7 +67,7 @@ export function inspectorVerdictHtml(
   evaluation: InspectorEvaluation | null,
 ): string {
   if (!evaluation)
-    return `<span class="badge badge-neutral inspector-status">Unavailable</span>`;
+    return `<span class="badge badge-neutral">Unavailable</span>`;
   const { assessment } = deriveInspectorAssessment(
     evaluation.summary,
     evaluation.report,

@@ -252,7 +252,7 @@ describe("Inspector assessment derivation", () => {
     const html = inspectorVerdictHtml(pubeaa);
     expect(html).toContain("No local failures");
     expect(html).not.toContain(
-      '<span class="badge badge-assurance inspector-status">Pass</span>',
+      '<span class="badge badge-assurance">Pass</span>',
     );
   });
 
@@ -276,7 +276,7 @@ describe("Inspector assessment derivation", () => {
     expect(assessment).toMatchObject({ local: "fail", overall: "failed" });
     expect(inspectorStatusLabel(failed.summary, failed.report)).toBe("Fail");
     expect(inspectorVerdictHtml(failed)).toContain(
-      '<span class="badge badge-danger inspector-status">Fail</span>',
+      '<span class="badge badge-danger">Fail</span>',
     );
   });
 
@@ -593,7 +593,7 @@ describe("TS 119 612 stored reports", () => {
     );
     expect(html).toContain("No local failures");
     expect(html).not.toContain(
-      '<span class="badge badge-assurance inspector-status">Pass</span>',
+      '<span class="badge badge-assurance">Pass</span>',
     );
     expect(html).not.toContain(">Pass</strong>");
   });

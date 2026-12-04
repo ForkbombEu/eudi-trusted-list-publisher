@@ -856,10 +856,6 @@ textarea:focus {
   color: var(--destructive);
 }
 
-.inspector-status {
-  font-size: var(--fs-sm);
-}
-
 .version-downloads {
   display: flex;
   flex-wrap: wrap;
@@ -1006,11 +1002,10 @@ textarea:focus {
    offered for selection.
    --------------------------------------------------------------------------- */
 
+/* Colour only: weight, size and shape stay those of every brand `.badge`. */
 .badge-warning {
   background: var(--warning-bg);
   color: var(--warning-fg);
-  font-weight: 600;
-  white-space: nowrap;
 }
 
 /* The whole catalogue row is tinted, so a broken list reads as different
