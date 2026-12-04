@@ -56,7 +56,7 @@ import {
   defectIdsFromFixture,
 } from "./views/broken-list.js";
 import {
-  inspectorPanelHtml,
+  fixtureExpectationsHtml,
   fixturePanelHtml,
   jsonDownloadsNote,
   jsonVersionDownloads,
@@ -2014,7 +2014,8 @@ ${pageSection(
             ],
             primaryDownload: downloads[0]!,
             inspectorHref: `${base}/inspector`,
-            inspector: `${fixturePanelHtml(fixtureMetadata)}${inspectorPanelHtml(evaluation, listKey, sequence)}`,
+            inspector: evaluation,
+            fixtureExpectations: fixtureExpectationsHtml(fixtureMetadata),
             ...(reassess ? { reassess } : {}),
             entityCount,
             entities: entityRows
@@ -4278,7 +4279,7 @@ ${outcome}
   /**
    * POST /admin/lists/{listKey}/versions/{sequence}/reassess — submits the
    * version's published artifact to the Trust Inspector again. A success
-   * returns to the version page, whose Inspector card is the visible result.
+   * returns to the version page, whose Inspector verdict is the visible result.
    * Anything else renders that page with the reason above the card; the
    * previous evaluation is still the one shown, because it was not replaced.
    */

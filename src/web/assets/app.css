@@ -861,7 +861,6 @@ textarea:focus {
   font-size: var(--fs-sm);
 }
 
-.inspector-actions,
 .version-downloads {
   display: flex;
   flex-wrap: wrap;

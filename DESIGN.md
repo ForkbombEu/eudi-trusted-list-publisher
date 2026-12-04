@@ -1482,8 +1482,12 @@ white:
    then four metric cards: entities (providers for XML), services, signature
    (`Valid`/`Invalid`) and the Trust Inspector verdict.
 2. The broken-list explanation, for a broken version only.
-3. **Trust Inspector** — the negative-fixture notice and evidence card, if any,
-   then the Inspector card: live state, so it stays a card.
+3. **Trust Inspector** — no card: the verdict pill beside the title, a one-line
+   description linking the Inspector and the last time it checked, and only the
+   errors below. A broken version adds, without a heading, the expected failed
+   checks that were not reported and the unexpected failed checks that were,
+   each as a labelled list, or one sentence saying the report matches the
+   applied defects.
 4. **Entities & Services** — the scoreboard table, with a count chip.
 5. **Details** — List Information, Signature & Validation and Signing
    Certificate as key–value tables under sub-headings, on the section.
@@ -1604,24 +1608,26 @@ lists are published for testing and debugging purposes only.
 
 ### Phase 7 Trust Inspector and Trusted List creation
 
-Every version page carries a **Trust Inspector** section, whose verdict is a
-card, and a **Downloads** section.
-The Inspector verdict is a badge — Pass (assurance), No local failures
-(warning), Fail (destructive), Unavailable (neutral) — because it is the first
-thing a reader looks for; the local-check outcome, overall assessment, detected
-profile, conformance level, check counts, evaluation timestamp and Inspector
-origin follow as key/value rows. Pass requires the Inspector's final conformance
-level; an inconclusive or not-checked assessment reads No local failures and
-states the incomplete evidence, so no local failure is never mistaken for
-conformance. Unavailable never renders as conformance: the level reads "not
-evaluated" and the card says why.
+Every version page carries a **Trust Inspector** section, which is not a card,
+and a **Downloads** section.
+The Inspector verdict is a badge beside the section title — Pass (assurance),
+No local failures (warning), Fail (destructive), Unavailable (neutral) —
+because it is the first thing a reader looks for. A one-line description under
+the title links the Inspector that assessed the version and gives the last time
+it checked; everything else the Inspector reports stays in the Inspector
+report, and the section lists only the locally decidable failures and, when the
+Inspector gave no answer, the error saying why. Pass requires the Inspector's
+final conformance level; an inconclusive or not-checked assessment reads No
+local failures, so no local failure is never mistaken for conformance.
+Unavailable never renders as conformance, and a version with no stored
+evaluation says so in the description.
 
 For a signed-in administrator, and only when an Inspector is configured, the
 section's title row ends with one outline `md` **Re-assess** button, which
 submits the published artifact again and replaces the evaluation; the version
 does not change. Every other reader sees no control, so the
 page never offers an action it cannot run. Success returns to the same page,
-whose card is the visible result; a refused attempt keeps the old card and puts
+whose verdict is the visible result; a refused attempt keeps the old verdict and puts
 the reason in an error notice at the top of the section.
 
 Downloads on a TS 119 602 version page are link cards — Decoded JSON, Signed
@@ -1867,9 +1873,14 @@ verdict as a bug.
   what this list does, what a conformant list does instead, the clause, the
   stage the mutation was applied at, and the Inspector rules it is expected to
   trip.
-- The version page carries the same badge and the Negative fixture card.
+- The version page carries the same badge, and its Trust Inspector section ends
+  with the expected-versus-reported failed checks, or a sentence saying they
+  match.
 
 #### The Negative fixture card
+
+The creation confirmation page, not the version page, carries the full card.
+The version page keeps only the two expectation lists.
 
 One layout for both standards. A reader comparing a JSON fixture with an XML one
 should not have to learn two panels, and the evidence is format-independent by
@@ -1911,11 +1922,10 @@ generated did not produce the defect they selected.
 
 #### Never a green light for an unassessed artifact
 
-The Trust Inspector card shows `Unavailable` — a neutral badge, not a green one —
-whenever no verdict was reached: the Inspector could not be reached, it did not
-apply the submitted standard, or it ran no check. The reason is printed
-underneath. The card also states the TS 119 612 applicability and the artifact
-kind the Inspector detected, so a reader can see *why* there is no verdict.
+The Trust Inspector verdict shows `Unavailable` — a neutral badge, not a green
+one — whenever no verdict was reached: the Inspector could not be reached, it
+did not apply the submitted standard, or it ran no check. The reason is printed
+underneath as an error notice.
 
 A standard that was not applied cannot have been passed. This is a design rule,
 not an implementation detail: an empty check list stays `unavailable`, and the

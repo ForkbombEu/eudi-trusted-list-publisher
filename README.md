@@ -129,10 +129,13 @@ SchemeName (for example `EU:Wallet Providers`) with the list key beneath it. A
 **Version** section at the top names the version shown, with its dates, a
 version picker — the latest by default — and four metric cards; Trust
 Inspector, Entities & Services, Details and Downloads follow as sections of
-their own. The Trust Inspector card separates the local-check outcome from the
-completeness of the assessment: **Pass** requires a final `conformant` verdict,
-a list with no local failure but an inconclusive or not-checked assessment reads
-**No local failures**, and **Unavailable** means no verdict was reached. An
+their own. The Trust Inspector section separates the local-check outcome from the
+completeness of the assessment in its verdict pill: **Pass** requires a final
+`conformant` verdict, a list with no local failure but an inconclusive or
+not-checked assessment reads **No local failures**, and **Unavailable** means no
+verdict was reached. Beside the pill, one line links the Inspector that assessed
+the version and says when it was last checked; only failures and errors are
+listed below it. An
 administrator signed in to
 `/admin` also sees a **Re-assess** button beside the Trust Inspector title when an
 Inspector is configured: it submits that version's published artifact to the

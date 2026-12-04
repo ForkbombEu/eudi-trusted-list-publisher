@@ -41,7 +41,10 @@ import {
 } from "../src/core/model/lexical.js";
 import { createWebServer, type ServerConfig } from "../src/web/server.js";
 import {
+  fixtureExpectationsHtml,
+  inspectorDescriptionHtml,
   inspectorPanelHtml,
+  inspectorVerdictHtml,
   parseInspectorEvaluation,
   jsonVersionDownloads,
 } from "../src/web/views/inspector-panel.js";
@@ -471,91 +474,104 @@ describe("Trust Inspector client", () => {
 // 5. Inspector panel and downloads
 // ============================================================
 describe("version page Inspector panel", () => {
-  it("shows status, profile, level, counts and timestamp", () => {
-    const html = inspectorPanelHtml(
-      {
-        schemaVersion: 1,
-        summary: {
-          status: "pass",
-          evaluatedAt: "2026-07-30T10:00:00Z",
-          inspectorBaseUrl: "https://inspector.test",
-          profile: "wallet_providers",
-          conformanceLevel: "conformant",
-          counts: {
-            pass: 47,
-            fail: 0,
-            warn: 1,
-            notApplicable: 15,
-            notChecked: 6,
-            unsupported: 0,
-            inconclusive: 0,
-            unavailable: 0,
-            unknown: 0,
-            other: 0,
-            total: 69,
-          },
-          locallyDecidableFailures: [],
-        },
+  it("shows the verdict, the Inspector and the last check, and no clean-run detail", () => {
+    const evaluation = {
+      schemaVersion: 1 as const,
+      summary: {
+        status: "pass" as const,
+        evaluatedAt: "2026-07-30T10:00:00Z",
+        inspectorBaseUrl: "https://inspector.test",
+        profile: "wallet_providers",
+        conformanceLevel: "conformant" as const,
+        locallyDecidableFailures: [],
       },
-      "eu_test",
-      2,
-    );
-    expect(html).toContain("No local failures");
-    expect(html).not.toContain(
+    };
+    const verdict = inspectorVerdictHtml(evaluation);
+    expect(verdict).toContain("No local failures");
+    expect(verdict).not.toContain(
       '<span class="badge badge-assurance inspector-status">Pass</span>',
     );
-    expect(html).toContain("Wallet Providers");
-    expect(html).toContain("conformant");
-    expect(html).toContain("69 checks: 47 passed, 0 failed");
-    expect(html).toContain("2026-07-30T10:00:00Z");
-    expect(html).toContain("View Inspector report");
-    expect(html).toContain("Download Inspector JSON");
+    const description = inspectorDescriptionHtml(evaluation);
+    expect(description).toContain('href="https://inspector.test"');
+    expect(description).toContain("Last time checked");
+    expect(description).toContain("2026-07-30T10:00:00Z");
+    expect(inspectorPanelHtml(evaluation)).toBe("");
   });
 
-  it("keeps profile acronyms upper-case", () => {
-    const html = inspectorPanelHtml(
-      {
-        schemaVersion: 1,
-        summary: {
-          status: "pass",
-          evaluatedAt: "2026-07-30T10:00:00Z",
-          inspectorBaseUrl: "https://inspector.test",
-          profile: "pid_providers",
-          conformanceLevel: "conformant",
-          locallyDecidableFailures: [],
-        },
+  it("lists the locally decidable failures and nothing else", () => {
+    const html = inspectorPanelHtml({
+      schemaVersion: 1 as const,
+      summary: {
+        status: "fail",
+        evaluatedAt: "2026-07-30T10:00:00Z",
+        inspectorBaseUrl: "https://inspector.test",
+        locallyDecidableFailures: ["ts119602.pointer.web_fresh", "a<b"],
       },
-      "eu_test",
-      1,
-    );
-    expect(html).toContain("PID Providers");
-    expect(html).not.toContain("Pid Providers");
+    });
+    expect(html).toContain("ts119602.pointer.web_fresh");
+    expect(html).toContain("a&lt;b");
+    expect(html).not.toContain("kv-table");
+  });
+
+  it("does not link an Inspector URL that is not http(s)", () => {
+    const description = inspectorDescriptionHtml({
+      schemaVersion: 1 as const,
+      summary: {
+        status: "pass",
+        evaluatedAt: "2026-07-30T10:00:00Z",
+        inspectorBaseUrl: "javascript:alert(1)",
+      },
+    });
+    expect(description).not.toContain("<a ");
   });
 
   it("never claims conformance when the assessment is unavailable", () => {
-    const html = inspectorPanelHtml(
-      {
-        schemaVersion: 1,
-        summary: {
-          status: "unavailable",
-          error: "Trust Inspector could not be reached: timeout.",
-          evaluatedAt: "2026-07-30T10:00:00Z",
-          inspectorBaseUrl: "https://inspector.test",
-        },
+    const evaluation = {
+      schemaVersion: 1 as const,
+      summary: {
+        status: "unavailable" as const,
+        error: "Trust Inspector could not be reached: timeout.",
+        evaluatedAt: "2026-07-30T10:00:00Z",
+        inspectorBaseUrl: "https://inspector.test",
       },
-      "eu_test",
-      1,
-    );
-    expect(html).toContain("Unavailable");
-    expect(html).toContain("could not be reached");
-    expect(html).toContain("not evaluated");
-    expect(html).not.toContain(">conformant<");
+    };
+    expect(inspectorVerdictHtml(evaluation)).toContain("Unavailable");
+    expect(inspectorPanelHtml(evaluation)).toContain("could not be reached");
+    expect(inspectorPanelHtml(evaluation)).not.toContain(">conformant<");
   });
 
   it("says so plainly when no evaluation was ever stored", () => {
-    const html = inspectorPanelHtml(null, "eu_test", 1);
-    expect(html).toContain("Unavailable");
-    expect(html).toContain("No conformance is claimed");
+    expect(inspectorVerdictHtml(null)).toContain("Unavailable");
+    expect(inspectorDescriptionHtml(null)).toContain("not a conformance claim");
+    expect(inspectorPanelHtml(null)).toBe("");
+  });
+
+  it("reports what a broken fixture missed and what it did not expect", () => {
+    const metadata = (missing: string[], additional: string[]): string =>
+      JSON.stringify({
+        schemaVersion: 1,
+        selectedDefects: ["expired_next_update"],
+        missingFailures: missing,
+        additionalFailures: additional,
+      });
+
+    const both = fixtureExpectationsHtml(metadata(["a.missed"], ["b.<extra>"]));
+    expect(both).toContain(
+      "Expected failed checks that have not been reported:",
+    );
+    expect(both).toContain("<code>a.missed</code>");
+    expect(both).toContain("Reported unexpected failed checks:");
+    expect(both).toContain("<code>b.&lt;extra&gt;</code>");
+    expect(both).not.toContain("follow exactly");
+
+    const onlyMissing = fixtureExpectationsHtml(metadata(["a.missed"], []));
+    expect(onlyMissing).not.toContain("Reported unexpected");
+
+    const none = fixtureExpectationsHtml(metadata([], []));
+    expect(none).toContain("follow exactly the broken fixture");
+    expect(none).not.toContain("<ul");
+
+    expect(fixtureExpectationsHtml(null)).toBe("");
   });
 
   it("ignores an unusable stored evaluation instead of throwing", () => {

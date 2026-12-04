@@ -1010,10 +1010,16 @@ describe("intentionally broken XML Trusted Lists", () => {
     expect(list).toContain("Expired NextUpdate");
 
     const version = await (await get(`/lists/${guiKey}/versions/1`)).text();
-    expect(version).toContain("Negative fixture");
-    expect(version).toContain("Expected local failures");
-    expect(version).toContain("local.freshness");
-    expect(version).toContain("before signing");
+    expect(version).not.toContain("Negative fixture");
+    expect(version).toContain(
+      "Expected failed checks that have not been reported:",
+    );
+    expect(version).not.toContain("Expected and reported failures");
+    expect(version).not.toContain("Expected but not reported");
+    expect(version).not.toContain("Additional failures");
+    expect(version.indexOf("Trust Inspector <span")).toBeLessThan(
+      version.indexOf("Expected failed checks that have not been reported:"),
+    );
   });
 
   it("still serves the broken artifact and its digest", async () => {

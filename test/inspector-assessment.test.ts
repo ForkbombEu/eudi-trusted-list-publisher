@@ -10,8 +10,8 @@ import {
   type InspectorSummary,
 } from "../src/core/inspector/inspector.js";
 import {
-  inspectorCountsLabel,
   inspectorPanelHtml,
+  inspectorVerdictHtml,
 } from "../src/web/views/inspector-panel.js";
 import { trustedListVersionHtml } from "../src/web/views/tsl612-admin.js";
 import type { TrustedListManifest } from "../src/core/publication/tsl-manifest.js";
@@ -235,7 +235,6 @@ describe("Inspector assessment derivation", () => {
       other: 4,
       total: 9,
     });
-    expect(inspectorCountsLabel(counts)).toContain("1 unrecognised");
   });
 
   it("never turns the PubEAA inconclusive report into an unqualified Pass", () => {
@@ -250,7 +249,7 @@ describe("Inspector assessment derivation", () => {
     expect(inspectorStatusLabel(pubeaa.summary, pubeaa.report)).toBe(
       "No local failures",
     );
-    const html = inspectorPanelHtml(pubeaa, "eu_test", 1);
+    const html = inspectorVerdictHtml(pubeaa);
     expect(html).toContain("No local failures");
     expect(html).not.toContain(
       '<span class="badge badge-assurance inspector-status">Pass</span>',
@@ -265,10 +264,8 @@ describe("Inspector assessment derivation", () => {
     expect(assessment.local).toBe("no_failures");
     expect(assessment.overall).toBe("incomplete");
     expect(counts).toMatchObject({ fail: 0, notChecked: 2, total: 4 });
-    const html = inspectorPanelHtml(wrpac, "eu_test", 3);
-    expect(html).toContain("No local failures");
-    expect(html).toContain("2 not checked");
-    expect(html).toContain("No locally decidable failure was found");
+    expect(inspectorVerdictHtml(wrpac)).toContain("No local failures");
+    expect(inspectorPanelHtml(wrpac)).toBe("");
   });
 
   it("keeps a real failure a Fail", () => {
@@ -278,8 +275,7 @@ describe("Inspector assessment derivation", () => {
     );
     expect(assessment).toMatchObject({ local: "fail", overall: "failed" });
     expect(inspectorStatusLabel(failed.summary, failed.report)).toBe("Fail");
-    const html = inspectorPanelHtml(failed, "eu_test", 1);
-    expect(html).toContain(
+    expect(inspectorVerdictHtml(failed)).toContain(
       '<span class="badge badge-danger inspector-status">Fail</span>',
     );
   });
@@ -317,7 +313,6 @@ describe("Inspector assessment derivation", () => {
     );
     expect(derived.assessment.overall).toBe("incomplete");
     expect(derived.counts?.unknown).toBe(1);
-    expect(inspectorCountsLabel(derived.counts!)).toContain("1 unrecognised");
   });
 
   it("keeps the fail-closed paths unavailable", () => {
@@ -426,13 +421,9 @@ describe("Inspector assessment derivation", () => {
     const derived = deriveInspectorAssessment(legacySummary);
     expect(derived.counts).toMatchObject({ unknown: 1, other: 1, total: 3 });
     expect(derived.assessment.overall).toBe("incomplete");
-    const html = inspectorPanelHtml(
-      { schemaVersion: 1, summary: legacySummary },
-      "eu_test",
-      1,
-    );
-    expect(html).toContain("No local failures");
-    expect(html).toContain("1 unrecognised");
+    expect(
+      inspectorVerdictHtml({ schemaVersion: 1, summary: legacySummary }),
+    ).toContain("No local failures");
   });
 });
 
@@ -517,13 +508,6 @@ describe("Inspector client assessment", () => {
       other: 4,
       total: 5,
     });
-    const html = inspectorPanelHtml(
-      { schemaVersion: 1, summary: evaluation.summary },
-      "eu_test",
-      1,
-    );
-    expect(html).toContain("5 checks");
-    expect(html).not.toContain("9 checks");
   });
 
   it("keeps zero checks, a missing section and not_applicable unavailable", async () => {
@@ -608,9 +592,6 @@ describe("TS 119 612 stored reports", () => {
       "",
     );
     expect(html).toContain("No local failures");
-    expect(html).toContain("No locally decidable failure");
-    expect(html).toContain("Incomplete");
-    expect(html).toContain("not checked");
     expect(html).not.toContain(
       '<span class="badge badge-assurance inspector-status">Pass</span>',
     );

@@ -4,12 +4,18 @@
  * The hero names the list and offers its main downloads. The first section is
  * the version: its title, dates, the version picker and a row of metric cards.
  * The data follows in sections of its own, laid out on the section in the
- * table style rather than inside cards: a card is kept only for the Trust
- * Inspector verdict and the negative-fixture evidence, which are live state,
- * and for the downloads, which are link cards (DESIGN.md §8, §11).
+ * table style rather than inside cards: a card is kept only for the downloads,
+ * which are link cards (DESIGN.md §8, §11). The Trust Inspector section is
+ * not a card: its verdict pill sits beside the title and only errors follow.
  */
 import { countChip, pageHero, pageSection } from "./layout.js";
 import { brokenBadge } from "./broken-list.js";
+import {
+  inspectorDescriptionHtml,
+  inspectorPanelHtml,
+  inspectorVerdictHtml,
+} from "./inspector-panel.js";
+import type { InspectorEvaluation } from "../../core/inspector/inspector.js";
 import {
   displayDate,
   versionPickerHtml,
@@ -46,8 +52,10 @@ export interface TrustedListPage {
   readonly primaryDownload: TrustedListDownload;
   /** `/api/v1/…/inspector` of this version. */
   readonly inspectorHref: string;
-  /** The negative-fixture notice and card, then the Inspector card. */
-  readonly inspector: string;
+  /** The stored evaluation; null when none is stored for this version. */
+  readonly inspector: InspectorEvaluation | null;
+  /** `fixtureExpectationsHtml()` for this version; empty when it is healthy. */
+  readonly fixtureExpectations: string;
   /**
    * The administrator's re-assess control. Absent for every other reader and
    * whenever no Inspector is configured, so the page never offers an action
@@ -145,12 +153,13 @@ ${versionPickerHtml(page.listKey, page.versions, page.sequenceNumber)}
     .join("");
 
   return `${hero}${version}${page.brokenSection}${pageSection(
-    `${reassessNoticeHtml(page.reassess)}${page.inspector}`,
+    `${reassessNoticeHtml(page.reassess)}${inspectorPanelHtml(page.inspector)}${page.fixtureExpectations}`,
     {
       white: true,
       intro: {
-        title: "Trust Inspector",
+        title: `Trust Inspector ${inspectorVerdictHtml(page.inspector)}`,
         aside: reassessFormHtml(page.reassess),
+        description: inspectorDescriptionHtml(page.inspector),
       },
     },
   )}${pageSection(page.entities, {

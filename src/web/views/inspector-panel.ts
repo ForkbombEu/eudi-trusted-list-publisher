@@ -2,7 +2,6 @@ import {
   deriveInspectorAssessment,
   inspectorAssessmentLabel,
   type InspectorAssessment,
-  type InspectorCheckCounts,
   type InspectorEvaluation,
 } from "../../core/inspector/inspector.js";
 import { parseFixtureMetadata } from "../../core/defects/fixture-metadata.js";
@@ -12,13 +11,13 @@ import { panelHead } from "./layout.js";
 import type { TrustedListDownload } from "./trusted-list-page.js";
 
 /**
- * The Trust Inspector card on a Trusted List page, and the downloads of a
+ * The Trust Inspector section of a Trusted List page, and the downloads of a
  * TS 119 602 version.
  *
- * The card never claims conformance the Inspector did not establish: when the
- * assessment is unavailable it says so and shows why, and it reports the
- * Inspector's own conformance level rather than deriving one. It carries no
- * title of its own: the "Trust Inspector" section around it names it.
+ * The section never claims conformance the Inspector did not establish: its
+ * verdict pill is derived from the stored assessment, and an unavailable
+ * assessment says so and shows why. It carries no title of its own: the
+ * "Trust Inspector" section around it names it.
  */
 
 /** Reads a stored evaluation. Returns null when the file is absent or unusable. */
@@ -60,161 +59,61 @@ export function inspectorBadgeHtml(assessment: InspectorAssessment): string {
 }
 
 /**
- * Every check is accounted for. The line names each status, including the
- * unresolved ones and any status this publisher does not recognise, so no
- * hidden remainder disappears from the page.
+ * The verdict pill, shown beside the section title. A version with no stored
+ * evaluation reads `Unavailable`, never a pass.
  */
-export function inspectorCountsLabel(counts: InspectorCheckCounts): string {
-  const parts = [
-    `${counts.pass} passed`,
-    `${counts.fail} failed`,
-    `${counts.warn} warned`,
-    `${counts.notApplicable} not applicable`,
-    `${counts.notChecked} not checked`,
-    `${counts.unsupported} unsupported`,
-    `${counts.inconclusive} inconclusive`,
-    `${counts.unavailable} unavailable`,
-    `${counts.unknown} unrecognised`,
-  ];
-  return `${counts.total} checks: ${parts.join(", ")}`;
-}
-
-const LOCAL_LABEL: Readonly<Record<InspectorAssessment["local"], string>> =
-  Object.freeze({
-    fail: "Locally decidable failures found",
-    no_failures: "No locally decidable failure",
-    unavailable: "Not evaluated",
-  });
-
-const OVERALL_LABEL: Readonly<Record<InspectorAssessment["overall"], string>> =
-  Object.freeze({
-    conformant: "Conformant",
-    incomplete: "Incomplete",
-    failed: "Failed",
-    unavailable: "Not assessed",
-  });
-
-function incompleteNote(assessment: InspectorAssessment): string {
-  if (
-    assessment.overall !== "incomplete" ||
-    assessment.incompleteReasons.length === 0
-  )
-    return "";
-  return `<p class="field-help">No locally decidable failure was found, but the
-  overall assessment is incomplete: ${escapeHtml(
-    assessment.incompleteReasons.join(" "),
-  )} This is not a conformance or trust statement.</p>`;
+export function inspectorVerdictHtml(
+  evaluation: InspectorEvaluation | null,
+): string {
+  if (!evaluation)
+    return `<span class="badge badge-neutral inspector-status">Unavailable</span>`;
+  const { assessment } = deriveInspectorAssessment(
+    evaluation.summary,
+    evaluation.report,
+  );
+  return inspectorBadgeHtml(assessment);
 }
 
 /**
- * `wallet_providers` reads better as `Wallet Providers`. Acronyms are kept
- * upper-case rather than title-cased into `Pid`.
+ * The section's one-line description: which Inspector assessed the version and
+ * when it last did. Without a stored evaluation it says so, so the missing
+ * verdict is never read as a clean one.
  */
-const PROFILE_ACRONYMS = new Set(["pid", "eaa", "qeaa", "wrpac", "wrprc"]);
-
-function profileLabel(profile: string | undefined): string {
-  if (!profile || profile === "unknown") return "not detected";
-  return profile
-    .split("_")
-    .map((part) =>
-      PROFILE_ACRONYMS.has(part)
-        ? part.toUpperCase()
-        : part.charAt(0).toUpperCase() + part.slice(1),
-    )
-    .join(" ");
+export function inspectorDescriptionHtml(
+  evaluation: InspectorEvaluation | null,
+): string {
+  if (!evaluation)
+    return "<p>No evaluation is stored for this version. That is not a conformance claim.</p>";
+  const { inspectorBaseUrl, evaluatedAt } = evaluation.summary;
+  const url = escapeHtml(inspectorBaseUrl);
+  const inspector = /^https?:\/\//i.test(inspectorBaseUrl)
+    ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`
+    : `<code>${url}</code>`;
+  return `<p>Assessed by ${inspector}. Last time checked: <span class="data">${escapeHtml(evaluatedAt)}</span>.</p>`;
 }
 
-function levelLabel(level: string | undefined): string {
-  if (!level) return "not reported";
-  return level.replace(/_/g, " ");
-}
-
+/**
+ * The errors and nothing else: why the Inspector gave no answer, and the
+ * locally decidable failures it found. A clean evaluation renders nothing; its
+ * verdict pill says it.
+ */
 export function inspectorPanelHtml(
   evaluation: InspectorEvaluation | null,
-  listKey: string,
-  sequence: number,
 ): string {
-  const reportHref = `/api/v1/lists/${encodeURIComponent(listKey)}/versions/${sequence}/inspector`;
-  const buttons = `
-<p class="inspector-actions">
-  <a class="btn btn-outline btn-md" href="${reportHref}?view=1">View Inspector report</a>
-  <a class="btn btn-outline btn-md" href="${reportHref}" download="inspector-${escapeHtml(listKey)}-v${sequence}.json">Download Inspector JSON</a>
-</p>`;
-
-  if (!evaluation) {
-    return `
-<div class="card">
-  <table class="kv-table">
-    <tr><th>Inspector verdict</th><td><span class="badge badge-neutral inspector-status">Unavailable</span></td></tr>
-    <tr><th>Reason</th><td>No evaluation is stored for this version. It was
-    published before external assessment was recorded, or the assessment could
-    not be stored.</td></tr>
-  </table>
-  <p class="field-help">No conformance is claimed for this version: the
-  Inspector result is unknown, not clean.</p>
-</div>`;
-  }
-
-  const summary = evaluation.summary;
-  const { assessment, counts } = deriveInspectorAssessment(
-    summary,
-    evaluation.report,
-  );
-  const failures = summary.locallyDecidableFailures ?? [];
-  const standardLabel = summary.standard ?? "TS 119 602";
-  const overallText =
-    assessment.overall === "conformant"
-      ? "Conformant — the Inspector reports a final conformance level."
-      : assessment.overall === "incomplete"
-        ? "Incomplete — not a conformance or trust claim."
-        : OVERALL_LABEL[assessment.overall];
-  const rows = [
-    `<tr><th>Inspector verdict</th><td>${inspectorBadgeHtml(assessment)}</td></tr>`,
+  if (!evaluation) return "";
+  const { summary } = evaluation;
+  const reason =
     summary.status === "unavailable"
-      ? `<tr><th>Reason</th><td>${escapeHtml(summary.error ?? "The Inspector did not answer.")}</td></tr>`
-      : "",
-    `<tr><th>Local checks</th><td>${LOCAL_LABEL[assessment.local]}</td></tr>`,
-    `<tr><th>Overall assessment</th><td>${overallText}</td></tr>`,
-    `<tr><th>Detected family / profile</th><td>${escapeHtml(profileLabel(summary.profile))}${
-      summary.detectedArtifactKind
-        ? ` <span class="field-help">(${escapeHtml(summary.detectedArtifactKind)}, ${escapeHtml(summary.detectedFormat ?? "unknown")})</span>`
-        : ""
-    }</td></tr>`,
-    `<tr><th>${escapeHtml(standardLabel)} conformance level</th><td>${
-      summary.status === "unavailable"
-        ? "not evaluated"
-        : escapeHtml(levelLabel(summary.conformanceLevel))
-    }</td></tr>`,
-    counts
-      ? `<tr><th>Checks</th><td>${inspectorCountsLabel(counts)}</td></tr>`
-      : "",
-    `<tr><th>Evaluated</th><td>${escapeHtml(summary.evaluatedAt)}</td></tr>`,
-    `<tr><th>Inspector</th><td><code>${escapeHtml(summary.inspectorBaseUrl)}</code></td></tr>`,
-  ]
-    .filter(Boolean)
-    .join("\n");
-
-  let failureList = "";
-  if (failures.length > 0) {
-    failureList = `<h3>Locally decidable failures</h3><ul class="inspector-failures">${failures
-      .map((failure) => `<li>${escapeHtml(failure)}</li>`)
-      .join("")}</ul>`;
-  } else if (assessment.overall === "incomplete") {
-    failureList = incompleteNote(assessment);
-  } else if (assessment.overall === "conformant") {
-    failureList = `<p class="field-help">No locally decidable failure, and the
-    Inspector reports the conformance level <code>conformant</code>. This is the
-    Inspector's verdict, not a trust decision by this publisher.</p>`;
-  }
-
-  return `
-<div class="card">
-  <table class="kv-table">
-${rows}
-  </table>
-  ${failureList}
-  ${buttons}
-</div>`;
+      ? `<div class="notice notice-error">${escapeHtml(summary.error ?? "The Inspector did not answer.")}</div>`
+      : "";
+  const failures = summary.locallyDecidableFailures ?? [];
+  const failureList =
+    failures.length > 0
+      ? `<ul class="inspector-failures">${failures
+          .map((failure) => `<li>${escapeHtml(failure)}</li>`)
+          .join("")}</ul>`
+      : "";
+  return `${reason}${failureList}`;
 }
 
 /** The downloads every TS 119 602 version offers, as link cards. */
@@ -333,7 +232,7 @@ publication error.</div>
     <tr><th>Actual Inspector failures</th><td>${values(metadata.actualFailures.inspector)}</td></tr>
     <tr><th>Matched</th><td>${values(metadata.matchedFailures)}</td></tr>
     <tr><th>Expected but not reported</th><td>${values(metadata.missingFailures)}</td></tr>
-    <tr><th>Additional failures</th><td>${values(metadata.additionalFailures)}</td></tr>
+    <tr><th>Not expected but reported</th><td>${values(metadata.additionalFailures)}</td></tr>
     ${
       metadata.knownUnrelatedFailures.length > 0
         ? `<tr><th>Known unrelated failures</th><td>${values(metadata.knownUnrelatedFailures)}</td></tr>`
@@ -353,4 +252,36 @@ publication error.</div>
   Inspector rule set stays visible. An Inspector result that is unavailable,
   not applicable or empty is never counted as a pass.</p>
 </div>`;
+}
+
+/**
+ * What a broken version's page says after the Inspector report, in prose
+ * rather than a table: the checks the fixture was expected to fail that the
+ * Inspector did not report, and the failed checks the Inspector reported that
+ * the fixture was not expected to trip. Unexpected failures are listed rather
+ * than hidden, so a drifting Inspector rule set stays visible. When neither
+ * exists, one sentence says the report matches the applied defects. Nothing is
+ * rendered for an ordinary version.
+ */
+export function fixtureExpectationsHtml(metadataJson: string | null): string {
+  const metadata = metadataJson ? parseFixtureMetadata(metadataJson) : null;
+  if (!metadata) return "";
+  const group = (label: string, rules: readonly string[]): string =>
+    rules.length === 0
+      ? ""
+      : `
+<p><strong>${label}</strong></p>
+<ul class="inspector-failures">${rules
+          .map((rule) => `<li><code>${escapeHtml(rule)}</code></li>`)
+          .join("")}</ul>`;
+  const html =
+    group(
+      "Expected failed checks that have not been reported:",
+      metadata.missingFailures,
+    ) +
+    group("Reported unexpected failed checks:", metadata.additionalFailures);
+  return (
+    html ||
+    "<p>All the reported failures follow exactly the broken fixture applied to this list.</p>"
+  );
 }
