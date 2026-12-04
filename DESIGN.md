@@ -1613,10 +1613,9 @@ conformance. Unavailable never renders as conformance: the level reads "not
 evaluated" and the card says why.
 
 For a signed-in administrator, and only when an Inspector is configured, the
-section's title row ends with one outline `md` **Re-assess** button, and the
-section description says that it submits the published artifact again and
-replaces the evaluation, and that the version does not change. Every other
-reader sees no control, so the
+section's title row ends with one outline `md` **Re-assess** button, which
+submits the published artifact again and replaces the evaluation; the version
+does not change. Every other reader sees no control, so the
 page never offers an action it cannot run. Success returns to the same page,
 whose card is the visible result; a refused attempt keeps the old card and puts
 the reason in an error notice at the top of the section.

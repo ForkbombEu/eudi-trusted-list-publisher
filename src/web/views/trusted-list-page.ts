@@ -89,12 +89,6 @@ function reassessFormHtml(reassess: TrustedListReassess | undefined): string {
     : "";
 }
 
-function reassessHelpHtml(reassess: TrustedListReassess | undefined): string {
-  return reassess
-    ? "<p>Re-assess submits this version's published artifact to the Trust Inspector again and replaces the evaluation below. The published version does not change.</p>"
-    : "";
-}
-
 function escape(s: string): string {
   return s
     .replace(/&/g, "&amp;")
@@ -157,7 +151,6 @@ ${versionPickerHtml(page.listKey, page.versions, page.sequenceNumber)}
       intro: {
         title: "Trust Inspector",
         aside: reassessFormHtml(page.reassess),
-        description: reassessHelpHtml(page.reassess),
       },
     },
   )}${pageSection(page.entities, {
