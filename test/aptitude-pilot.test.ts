@@ -546,6 +546,11 @@ describe("Aptitude pilot publication and serving", () => {
         lists: Array<{
           listKey: string;
           versionCount: number;
+          latestSequenceNumber: number;
+          latestIssueDate: string;
+          latestNextUpdate: string;
+          format: string;
+          standard: string;
           publicationProfile?: string;
           mediaType?: string;
         }>;
@@ -556,16 +561,27 @@ describe("Aptitude pilot publication and serving", () => {
       expect(entry?.versionCount).toBe(1);
       expect(entry?.publicationProfile).toBe(APTITUDE_PILOT_PROFILE);
       expect(entry?.mediaType).toBe("application/jwt");
+      expect(entry?.format).toBe("json");
+      expect(entry?.standard).toBe("TS 119 602");
 
       const detail = await fetch(`${base}/api/v1/lists/${listKey}`);
       const detailJson = (await detail.json()) as {
         publicationProfile?: string;
-        versions: Array<{ sequenceNumber: number }>;
+        versions: Array<{
+          sequenceNumber: number;
+          issueDate: string;
+          nextUpdateDate: string;
+        }>;
       };
       expect(detailJson.publicationProfile).toBe(APTITUDE_PILOT_PROFILE);
       expect(
         detailJson.versions.map((version) => version.sequenceNumber),
       ).toEqual([2]);
+      expect(entry?.latestSequenceNumber).toBe(2);
+      expect(entry?.latestIssueDate).toBe(detailJson.versions[0]?.issueDate);
+      expect(entry?.latestNextUpdate).toBe(
+        detailJson.versions[0]?.nextUpdateDate,
+      );
     } finally {
       await closeServer(server);
     }

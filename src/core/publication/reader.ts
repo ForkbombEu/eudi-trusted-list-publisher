@@ -45,7 +45,11 @@ export interface ListSummary {
   readonly listKey: string;
   readonly format: PublicationFormat;
   readonly standard: ListStandard;
-  readonly latestSequence: number | null;
+  /** The newest publicly readable version, as `versions()` reports it. */
+  readonly latestSequence: number;
+  readonly latestIssueDate: string;
+  readonly latestNextUpdateDate: string;
+  /** How many versions `versions()` reports; a pilot list exposes only one. */
   readonly versionCount: number;
   /** Family from the manifest, where the format records one. */
   readonly family?: string;
@@ -117,6 +121,7 @@ export class PublicationReader {
     return hasJson ? "json" : null;
   }
 
+  /** One summary per list with a publicly readable version, sorted by key. */
   async listSummaries(): Promise<ListSummary[]> {
     const summaries: ListSummary[] = [];
     for (const listKey of this.listKeys()) {
@@ -126,6 +131,10 @@ export class PublicationReader {
     return summaries;
   }
 
+  /**
+   * A list's catalogue entry, derived from the same public versions that
+   * `versions()` reports, or null when the list has no current publication.
+   */
   async listSummary(listKey: string): Promise<ListSummary | null> {
     let format: PublicationFormat | null;
     try {
@@ -138,61 +147,58 @@ export class PublicationReader {
     if (format === null) return null;
 
     if (format === "xml") {
-      const latest = this.xml.loadLatest(listKey);
-      if (!latest) return null;
-      let allowedServiceProfiles: readonly string[] = [];
-      const sequences = this.xml.sequences(listKey);
-      for (let index = sequences.length - 1; index >= 0; index--) {
-        const outcome = this.xml.loadVersion(listKey, sequences[index]!);
-        const recorded =
-          outcome.artifacts?.manifest.serviceProfiles.allowedServiceProfiles ??
-          [];
-        if (recorded.length > 0) {
-          allowedServiceProfiles = [...new Set(recorded)];
-          break;
-        }
-      }
+      const readable = this.readableXmlVersions(listKey);
+      const latest = readable.at(-1);
+      /* The stable latest URLs serve the highest stored sequence. When that
+         version is unreadable the list has no current publication, and it is
+         not catalogued as if it had one. */
+      if (
+        latest === undefined ||
+        latest.sequenceNumber !== this.xml.getHighestStoredSequence(listKey)
+      )
+        return null;
+      const manifest = latest.manifest;
+      const allowedServiceProfiles = readable.findLast(
+        (version) =>
+          version.manifest.serviceProfiles.allowedServiceProfiles.length > 0,
+      )?.manifest.serviceProfiles.allowedServiceProfiles;
       return {
         listKey,
         format: "xml",
         standard: "TS 119 612",
         latestSequence: latest.sequenceNumber,
-        versionCount: this.xml.sequences(listKey).length,
-        family: latest.artifacts.manifest.family,
-        allowedServiceProfiles:
-          allowedServiceProfiles.length > 0
-            ? allowedServiceProfiles
-            : [latest.artifacts.manifest.family],
-        schemeOperatorName:
-          latest.artifacts.manifest.trustedList.schemeOperatorName,
-        territory: latest.artifacts.manifest.trustedList.schemeTerritory,
-        schemeName: latest.artifacts.manifest.trustedList.schemeName,
+        latestIssueDate: manifest.trustedList.issueDate,
+        latestNextUpdateDate: manifest.trustedList.nextUpdateDate,
+        versionCount: readable.length,
+        family: manifest.family,
+        allowedServiceProfiles: allowedServiceProfiles
+          ? [...new Set(allowedServiceProfiles)]
+          : [manifest.family],
+        schemeOperatorName: manifest.trustedList.schemeOperatorName,
+        territory: manifest.trustedList.schemeTerritory,
+        schemeName: manifest.trustedList.schemeName,
       };
     }
 
-    const index = await this.json.loadIndex(listKey);
-    if (!index || index.versions.length === 0) return null;
-    const latest = index.versions[index.versions.length - 1]!;
-    const manifest = await this.json.loadManifest(
-      listKey,
-      latest.sequenceNumber,
-    );
+    const { versions, latestManifest } = await this.jsonPublicVersions(listKey);
+    const latest = versions.at(-1);
+    if (latest === undefined) return null;
     return {
       listKey,
       format: "json",
       standard: "TS 119 602",
       latestSequence: latest.sequenceNumber,
-      /* The pilot publishes only its current version publicly. */
-      versionCount:
-        manifest?.publicationProfile === undefined ? index.versions.length : 1,
-      ...(manifest
+      latestIssueDate: latest.issueDate,
+      latestNextUpdateDate: latest.nextUpdateDate,
+      versionCount: versions.length,
+      ...(latestManifest
         ? {
-            schemeOperatorName: manifest.schemeOperatorName,
-            territory: manifest.territory,
-            ...(manifest.publicationProfile !== undefined
+            schemeOperatorName: latestManifest.schemeOperatorName,
+            territory: latestManifest.territory,
+            ...(latestManifest.publicationProfile !== undefined
               ? {
-                  publicationProfile: manifest.publicationProfile,
-                  mediaType: manifest.mediaType,
+                  publicationProfile: latestManifest.publicationProfile,
+                  mediaType: latestManifest.mediaType,
                 }
               : {}),
           }
@@ -205,55 +211,79 @@ export class PublicationReader {
     const format = this.formatOf(listKey);
     if (format === null) return [];
     if (format === "xml") {
-      const summaries: VersionSummary[] = [];
-      for (const sequence of this.xml.sequences(listKey)) {
-        const outcome = this.xml.loadVersion(listKey, sequence);
-        if (!outcome.artifacts) continue;
-        const manifest = outcome.artifacts.manifest;
-        summaries.push({
-          sequenceNumber: sequence,
-          format: "xml",
-          standard: "TS 119 612",
+      return this.readableXmlVersions(listKey).map(
+        ({ sequenceNumber, manifest }) => ({
+          sequenceNumber,
+          format: "xml" as const,
+          standard: "TS 119 612" as const,
           issueDate: manifest.trustedList.issueDate,
           nextUpdateDate: manifest.trustedList.nextUpdateDate,
           publicationTimestamp: manifest.publicationTimestamp,
           signatureValid: manifest.signatureValid,
           schemaValid: manifest.schemaValid,
           signerTrustStatus: manifest.signerTrustStatus,
-        });
-      }
-      return summaries;
+        }),
+      );
     }
+    return (await this.jsonPublicVersions(listKey)).versions;
+  }
+
+  /** The integrity-checked versions of an XML list, ascending. */
+  private readableXmlVersions(
+    listKey: string,
+  ): { sequenceNumber: number; manifest: TrustedListManifest }[] {
+    const readable: {
+      sequenceNumber: number;
+      manifest: TrustedListManifest;
+    }[] = [];
+    for (const sequenceNumber of this.xml.sequences(listKey)) {
+      const artifacts = this.xml.loadVersion(listKey, sequenceNumber).artifacts;
+      if (artifacts)
+        readable.push({ sequenceNumber, manifest: artifacts.manifest });
+    }
+    return readable;
+  }
+
+  /**
+   * The public versions of a JSON list, with its latest manifest. A pilot
+   * list publishes only its current version.
+   */
+  private async jsonPublicVersions(listKey: string): Promise<{
+    versions: VersionSummary[];
+    latestManifest: Manifest | null;
+  }> {
     const index = await this.json.loadIndex(listKey);
-    if (!index) return [];
-    const latest = index.versions[index.versions.length - 1];
-    const latestManifest =
-      latest === undefined
-        ? null
-        : await this.json.loadManifest(listKey, latest.sequenceNumber);
-    const publicVersions =
-      latestManifest?.publicationProfile !== undefined
-        ? [latest!]
-        : index.versions;
-    return publicVersions.map((version) => ({
-      sequenceNumber: version.sequenceNumber,
-      format: "json" as const,
-      standard: "TS 119 602" as const,
-      issueDate: version.issueDate,
-      nextUpdateDate: version.nextUpdateDate,
-      publicationTimestamp: version.publicationTimestamp,
-      signatureValid: version.signatureValid,
-      schemaValid: version.etsiSchemaValid,
-      /* The index records it as a string; the store only ever writes the one
-         value, and a manifest stating anything else is rejected on load. */
-      signerTrustStatus: "not_evaluated" as const,
-      ...(latestManifest?.publicationProfile !== undefined
-        ? {
-            publicationProfile: latestManifest.publicationProfile,
-            mediaType: latestManifest.mediaType,
-          }
-        : {}),
-    }));
+    const latest = index?.versions.at(-1);
+    if (!index || latest === undefined)
+      return { versions: [], latestManifest: null };
+    const latestManifest = await this.json.loadManifest(
+      listKey,
+      latest.sequenceNumber,
+    );
+    const pilot = latestManifest?.publicationProfile !== undefined;
+    const publicVersions = pilot ? [latest] : index.versions;
+    return {
+      latestManifest,
+      versions: publicVersions.map((version) => ({
+        sequenceNumber: version.sequenceNumber,
+        format: "json" as const,
+        standard: "TS 119 602" as const,
+        issueDate: version.issueDate,
+        nextUpdateDate: version.nextUpdateDate,
+        publicationTimestamp: version.publicationTimestamp,
+        signatureValid: version.signatureValid,
+        schemaValid: version.etsiSchemaValid,
+        /* The index records it as a string; the store only ever writes the one
+           value, and a manifest stating anything else is rejected on load. */
+        signerTrustStatus: "not_evaluated" as const,
+        ...(pilot
+          ? {
+              publicationProfile: latestManifest.publicationProfile,
+              mediaType: latestManifest.mediaType,
+            }
+          : {}),
+      })),
+    };
   }
 
   async version(

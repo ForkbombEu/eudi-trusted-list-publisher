@@ -1797,12 +1797,10 @@ ${pageSection(
         */
         if (publicationReader.formatOf(key) === "xml") {
           const summary = await publicationReader.listSummary(key);
-          const versions = await publicationReader.versions(key);
-          const newest = versions[versions.length - 1];
-          if (!summary || !newest) continue;
+          if (!summary) continue;
           listCount++;
-          if (!lastIssueDate || newest.issueDate > lastIssueDate) {
-            lastIssueDate = newest.issueDate;
+          if (!lastIssueDate || summary.latestIssueDate > lastIssueDate) {
+            lastIssueDate = summary.latestIssueDate;
           }
           const catalogueFamilies = [
             ...new Set(
@@ -1814,17 +1812,17 @@ ${pageSection(
             ),
           ];
           const xmlDefectIds = defectIdsFromFixture(
-            trustedListStore.readFixtureMetadata(key, newest.sequenceNumber),
+            trustedListStore.readFixtureMetadata(key, summary.latestSequence),
           );
           rows += `
       <tr${xmlDefectIds.length > 0 ? ' class="catalogue-row-broken"' : ""}>
         <td><a href="/lists/${escapeHtml(key)}">${listPlainName(summary.schemeName || key, catalogueFamilies)}</a></td>
         <td>${catalogueFamilies.length > 0 ? `<span class="chip-group">${catalogueFamilies.map((family) => familyChip(family)).join("")}</span>` : "&mdash;"}</td>
-        <td>${versions.length}</td>
-        <td>${escapeHtml(newest.issueDate)}</td>
-        <td>${escapeHtml(newest.nextUpdateDate)}</td>
+        <td>${summary.versionCount}</td>
+        <td>${escapeHtml(summary.latestIssueDate)}</td>
+        <td>${escapeHtml(summary.latestNextUpdateDate)}</td>
         <td class="catalogue-broken">${brokenColumnHtml(xmlDefectIds, "TS 119 612")}</td>
-        <td class="catalogue-open"><a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="/lists/${encodeURIComponent(key)}/versions/${newest.sequenceNumber}/xml">XML</a></td>
+        <td class="catalogue-open"><a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="/lists/${encodeURIComponent(key)}/versions/${summary.latestSequence}/xml">XML</a></td>
       </tr>`;
           continue;
         }
@@ -2051,36 +2049,23 @@ ${
     _req: IncomingMessage,
   ): Promise<void> {
     try {
-      const keys = store.listKeys();
-      const result = await Promise.all(
-        keys.map(async (key) => {
-          const index = await store.loadIndex(key);
-          const latest = index?.versions.length
-            ? index.versions[index.versions.length - 1]
-            : null;
-          const manifest =
-            latest === null || latest === undefined
-              ? null
-              : await store.loadManifest(key, latest.sequenceNumber);
-          return {
-            listKey: key,
-            versionCount:
-              manifest?.publicationProfile !== undefined
-                ? 1
-                : (index?.versions.length ?? 0),
-            latestSequenceNumber: latest?.sequenceNumber ?? null,
-            latestIssueDate: latest?.issueDate ?? null,
-            latestNextUpdate: latest?.nextUpdateDate ?? null,
-            ...(manifest?.publicationProfile !== undefined
-              ? {
-                  publicationProfile: manifest.publicationProfile,
-                  mediaType: manifest.mediaType,
-                }
-              : {}),
-          };
-        }),
-      );
-      sendJson(res, 200, { lists: result }, "no-store");
+      const summaries = await publicationReader.listSummaries();
+      const lists = summaries.map((summary) => ({
+        listKey: summary.listKey,
+        versionCount: summary.versionCount,
+        latestSequenceNumber: summary.latestSequence,
+        latestIssueDate: summary.latestIssueDate,
+        latestNextUpdate: summary.latestNextUpdateDate,
+        format: summary.format,
+        standard: summary.standard,
+        ...(summary.publicationProfile !== undefined
+          ? {
+              publicationProfile: summary.publicationProfile,
+              mediaType: summary.mediaType,
+            }
+          : {}),
+      }));
+      sendJson(res, 200, { lists }, "no-store");
     } catch {
       sendJson(res, 500, { error: "internal_error" });
     }

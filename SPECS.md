@@ -264,13 +264,22 @@ GET /docs                             — Stoplight Elements
 GET /openapi.yaml                     — OpenAPI 3.1 source
 GET /openapi.json                     — OpenAPI 3.1 derived
 GET /favicon.svg                      — Credimi favicon
-GET /api/v1/lists                     — List catalogue (JSON)
+GET /api/v1/lists                     — List catalogue (JSON), both standards
 GET /api/v1/lists/:listKey            — List index (JSON)
 GET /api/v1/lists/:listKey/versions/:seq     — Version manifest (JSON)
 GET /api/v1/lists/:listKey/versions/:seq/lote       — LoTE JSON download
 GET /api/v1/lists/:listKey/versions/:seq/signature   — JAdES download
 GET /api/v1/lists/:listKey/versions/:seq/manifest    — Manifest download
 ```
+
+`GET /api/v1/lists` is a projection of `PublicationReader.listSummaries()`, the
+same format-aware reader behind the Catalogue page. Each row carries `format`
+(`json` or `xml`) and `standard` (`TS 119 602` or `TS 119 612`), and its
+`versionCount`, `latestSequenceNumber`, `latestIssueDate` and `latestNextUpdate`
+describe the publicly readable versions that `GET /api/v1/lists/{listKey}`
+reports: every integrity-checked version, or only the current one for an
+Aptitude pilot list. A key with no readable current version, or holding both
+formats, is omitted rather than listed as unpublished.
 
 ### OpenAPI
 

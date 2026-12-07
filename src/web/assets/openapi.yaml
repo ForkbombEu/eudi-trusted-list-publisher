@@ -23,6 +23,13 @@ paths:
   /api/v1/lists:
     get:
       summary: List all published lists
+      description: >-
+        One row per list with at least one publicly readable version, in list
+        key order, for both standards: TS 119 602 JSON Lists of Trusted
+        Entities and TS 119 612 XML Trusted Lists. Each row's latest values and
+        version count describe the versions that GET /api/v1/lists/{listKey}
+        reports. A list whose current version cannot be read, or whose key
+        holds both formats, is left out rather than reported as unpublished.
       operationId: listLists
       responses:
         "200":
@@ -529,17 +536,46 @@ components:
             was incomplete, or was unavailable.
     ListSummary:
       type: object
+      required:
+        - listKey
+        - versionCount
+        - latestSequenceNumber
+        - latestIssueDate
+        - latestNextUpdate
+        - format
+        - standard
       properties:
         listKey:
           type: string
         versionCount:
           type: integer
+          description: >-
+            Number of publicly readable versions. An Aptitude pilot list
+            exposes only its current version, so its count is 1.
         latestSequenceNumber:
           type: integer
+          description: Sequence number of the newest publicly readable version.
         latestIssueDate:
           type: string
+          description: >-
+            Issue date of that version, as GET /api/v1/lists/{listKey} reports
+            it.
         latestNextUpdate:
           type: string
+          description: NextUpdate of that version.
+        format:
+          type: string
+          enum: [json, xml]
+          description: >-
+            Artifact format. `json` lists publish lote.json and the signed
+            lote.jades; `xml` lists publish the signed trusted-list.xml and its
+            trusted-list.sha2.
+        standard:
+          type: string
+          enum: [TS 119 602, TS 119 612]
+          description: >-
+            ETSI standard of the list: `TS 119 602` for a JSON List of Trusted
+            Entities, `TS 119 612` for an XML Trusted List.
         publicationProfile:
           type: string
           description: >-

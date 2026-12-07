@@ -97,7 +97,8 @@ API. It verifies signatures cryptographically but **evaluates no signer trust**:
 - **Onboard and register components** into healthy and intentionally broken
   Trusted Lists, through one onboarding form per implemented family.
 - **Catalogue and inspect** every published list, its current version and its
-  immutable earlier versions.
+  immutable earlier versions. `GET /api/v1/lists` returns the same catalogue as
+  JSON for both standards, each row naming its `format` and `standard`.
 - **View and download artifacts**: decoded JSON LoTE and signed Compact JAdES
   for TS 119 602 lists, signed XML and its `.sha2` digest for TS 119 612 lists.
 - **Inspect manifests, hashes and Trust Inspector evaluations** per version.
