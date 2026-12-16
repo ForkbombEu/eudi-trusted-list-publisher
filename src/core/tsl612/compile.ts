@@ -11,21 +11,27 @@
 import {
   DEFAULT_LANGUAGE,
   EU_LOTL_SCHEME_RULES,
+  EU_LOTL_SCHEME_TERRITORY,
+  EU_LOTL_TSL_TYPE,
   HISTORICAL_INFORMATION_PERIOD,
   MAX_NEXT_UPDATE_MONTHS,
   NS_TSL,
   NS_TSLX,
   SCHEME_RULES_EU_COMMON,
   STATUS_DETERMINATION_EU_APPROPRIATE,
+  STATUS_DETERMINATION_EU_LOTL,
+  TSL_MEDIA_TYPE,
   TSL_TAG,
   TSL_TYPE_EU_GENERIC,
   TSL_VERSION_IDENTIFIER,
   schemeRulesForTerritory,
 } from "./constants.js";
 import type {
+  ListOfTrustedListsInput,
   TrustedListInput,
   TslDigitalIdentity,
   TslElectronicAddress,
+  TslOtherTslPointer,
   TslPostalAddress,
   TslProvider,
   TslService,
@@ -379,6 +385,56 @@ function writeProvider(
   writer.close("TrustServiceProvider");
 }
 
+function writeOtherTslPointer(
+  writer: XmlWriter,
+  pointer: TslOtherTslPointer,
+  path: string,
+): void {
+  writer.open("OtherTSLPointer");
+  writer.open("ServiceDigitalIdentities");
+  for (const certificate of pointer.certificatesBase64Der) {
+    writer.open("ServiceDigitalIdentity");
+    writer.open("DigitalId");
+    writer.leaf("X509Certificate", certificate);
+    writer.close("DigitalId");
+    writer.close("ServiceDigitalIdentity");
+  }
+  writer.close("ServiceDigitalIdentities");
+  writer.leaf("TSLLocation", requireText(pointer.location, `${path}.location`));
+  /*
+    Clause 5.3.13 item c). The qualifiers are the globally declared `tsl:`
+    elements, which the schema validates laxly inside OtherInformation, so each
+    one has to use its declared type: SchemeOperatorName and
+    SchemeTypeCommunityRules are lists with language-tagged children, while
+    SchemeTerritory and TSLType are plain text. `MimeType` is the one qualifier
+    that lives in the additionaltypes namespace.
+  */
+  writer.open("AdditionalInformation");
+  writer.open("OtherInformation");
+  writer.open("SchemeOperatorName");
+  for (const name of pointer.schemeOperatorNames)
+    writer.localized("Name", name);
+  writer.close("SchemeOperatorName");
+  writer.close("OtherInformation");
+  writer.open("OtherInformation");
+  writer.open("SchemeTypeCommunityRules");
+  for (const uri of pointer.schemeTypeCommunityRules)
+    writer.localized("URI", uri);
+  writer.close("SchemeTypeCommunityRules");
+  writer.close("OtherInformation");
+  writer.open("OtherInformation");
+  writer.leaf("SchemeTerritory", pointer.schemeTerritory);
+  writer.close("OtherInformation");
+  writer.open("OtherInformation");
+  writer.leaf("tslx:MimeType", pointer.mimeType);
+  writer.close("OtherInformation");
+  writer.open("OtherInformation");
+  writer.leaf("TSLType", pointer.tslType);
+  writer.close("OtherInformation");
+  writer.close("AdditionalInformation");
+  writer.close("OtherTSLPointer");
+}
+
 /**
  * Compiles a Trusted List to XML. The result is unsigned: `ds:Signature` is
  * the last child of `TrustServiceStatusList` and is added by the signer.
@@ -503,51 +559,14 @@ export function compileTrustedList(input: TrustedListInput): string {
   );
 
   writer.open("PointersToOtherTSL");
-  writer.open("OtherTSLPointer");
-  writer.open("ServiceDigitalIdentities");
-  for (const certificate of pointer.certificatesBase64Der) {
-    writer.open("ServiceDigitalIdentity");
-    writer.open("DigitalId");
-    writer.leaf("X509Certificate", certificate);
-    writer.close("DigitalId");
-    writer.close("ServiceDigitalIdentity");
-  }
-  writer.close("ServiceDigitalIdentities");
-  writer.leaf(
-    "TSLLocation",
-    requireText(pointer.location, "schemeInformation.lotlPointer.location"),
+  writeOtherTslPointer(
+    writer,
+    {
+      ...pointer,
+      schemeTypeCommunityRules: [pointer.schemeTypeCommunityRules],
+    },
+    "schemeInformation.lotlPointer",
   );
-  /*
-    Clause 5.3.13 item c). The qualifiers are the globally declared `tsl:`
-    elements, which the schema validates laxly inside OtherInformation, so each
-    one has to use its declared type: SchemeOperatorName and
-    SchemeTypeCommunityRules are lists with language-tagged children, while
-    SchemeTerritory and TSLType are plain text. `MimeType` is the one qualifier
-    that lives in the additionaltypes namespace.
-  */
-  writer.open("AdditionalInformation");
-  writer.open("OtherInformation");
-  writer.open("SchemeOperatorName");
-  for (const name of pointer.schemeOperatorNames)
-    writer.localized("Name", name);
-  writer.close("SchemeOperatorName");
-  writer.close("OtherInformation");
-  writer.open("OtherInformation");
-  writer.open("SchemeTypeCommunityRules");
-  writer.localized("URI", pointer.schemeTypeCommunityRules);
-  writer.close("SchemeTypeCommunityRules");
-  writer.close("OtherInformation");
-  writer.open("OtherInformation");
-  writer.leaf("SchemeTerritory", pointer.schemeTerritory);
-  writer.close("OtherInformation");
-  writer.open("OtherInformation");
-  writer.leaf("tslx:MimeType", pointer.mimeType);
-  writer.close("OtherInformation");
-  writer.open("OtherInformation");
-  writer.leaf("TSLType", pointer.tslType);
-  writer.close("OtherInformation");
-  writer.close("AdditionalInformation");
-  writer.close("OtherTSLPointer");
   writer.close("PointersToOtherTSL");
 
   writer.leaf("ListIssueDateTime", issue);
@@ -575,6 +594,143 @@ export function compileTrustedList(input: TrustedListInput): string {
     writer.close("TrustServiceProviderList");
   }
 
+  writer.close("TrustServiceStatusList");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n${writer.toString()}\n`;
+}
+
+/**
+ * Compiles a list of the lists (clause 5.3.3 `EUlistofthelists`). Like
+ * `compileTrustedList` the result is unsigned. The first pointer is the list's
+ * pointer to itself, carrying its own signer certificates; the rest point at
+ * the selected lists. There is no TrustServiceProviderList.
+ */
+export function compileListOfTrustedLists(
+  input: ListOfTrustedListsInput,
+): string {
+  if (!Number.isInteger(input.sequenceNumber) || input.sequenceNumber < 1)
+    fail(
+      "sequenceNumber",
+      "TSLSequenceNumber must be a positive integer, starting at 1.",
+    );
+  const issue = requireUtc(input.listIssueDateTime, "listIssueDateTime");
+  const nextUpdate = requireUtc(input.nextUpdate, "nextUpdate");
+  checkNextUpdate(issue, nextUpdate);
+  const operatorName = requireText(
+    input.schemeOperatorName,
+    "schemeOperatorName",
+  );
+  const location = requireText(
+    input.distributionPointUri,
+    "distributionPointUri",
+  );
+  if (input.pointers.length === 0)
+    fail("pointers", "A list of the lists must point at least at one list.");
+
+  const self: TslOtherTslPointer = {
+    location,
+    certificatesBase64Der: input.signerCertificatesBase64Der,
+    schemeOperatorNames: [operatorName],
+    schemeTypeCommunityRules: [EU_LOTL_SCHEME_RULES],
+    schemeTerritory: EU_LOTL_SCHEME_TERRITORY,
+    mimeType: TSL_MEDIA_TYPE,
+    tslType: EU_LOTL_TSL_TYPE,
+  };
+  const pointers = [self, ...input.pointers];
+  const locations = new Set<string>();
+  for (const [index, pointer] of pointers.entries()) {
+    const path = index === 0 ? "selfPointer" : `pointers[${index - 1}]`;
+    if (pointer.certificatesBase64Der.length === 0)
+      fail(
+        `${path}.certificatesBase64Der`,
+        "A pointer must carry at least one digital identity.",
+      );
+    for (const [at, certificate] of pointer.certificatesBase64Der.entries()) {
+      if (!isStrictBase64(certificate))
+        fail(
+          `${path}.certificatesBase64Der[${at}]`,
+          "A pointer certificate must be strict Base64 DER.",
+        );
+    }
+    if (pointer.schemeOperatorNames.length === 0)
+      fail(
+        `${path}.schemeOperatorNames`,
+        "A pointer must name the operator of the list it points at.",
+      );
+    if (locations.has(pointer.location))
+      fail(
+        `${path}.location`,
+        `Two pointers name the same location '${pointer.location}'.`,
+      );
+    locations.add(pointer.location);
+  }
+
+  const writer = new XmlWriter();
+  writer.open("TrustServiceStatusList", {
+    xmlns: NS_TSL,
+    "xmlns:tslx": NS_TSLX,
+    TSLTag: TSL_TAG,
+    Id: "TrustServiceStatusList",
+  });
+  writer.open("SchemeInformation");
+  writer.leaf("TSLVersionIdentifier", String(TSL_VERSION_IDENTIFIER));
+  writer.leaf("TSLSequenceNumber", String(input.sequenceNumber));
+  writer.leaf("TSLType", EU_LOTL_TSL_TYPE);
+  writer.open("SchemeOperatorName");
+  writer.localized("Name", operatorName);
+  writer.close("SchemeOperatorName");
+  writer.open("SchemeOperatorAddress");
+  writePostalAddress(
+    writer,
+    input.schemeOperatorAddress,
+    "schemeOperatorAddress",
+  );
+  writeElectronicAddress(
+    writer,
+    input.schemeOperatorElectronicAddress,
+    "schemeOperatorElectronicAddress",
+  );
+  writer.close("SchemeOperatorAddress");
+  writer.open("SchemeName");
+  writer.localized("Name", requireText(input.schemeName, "schemeName"));
+  writer.close("SchemeName");
+  writer.open("SchemeInformationURI");
+  writer.localized(
+    "URI",
+    requireText(input.schemeInformationUri, "schemeInformationUri"),
+  );
+  writer.close("SchemeInformationURI");
+  writer.leaf("StatusDeterminationApproach", STATUS_DETERMINATION_EU_LOTL);
+  writer.open("SchemeTypeCommunityRules");
+  writer.localized("URI", EU_LOTL_SCHEME_RULES);
+  writer.close("SchemeTypeCommunityRules");
+  writer.leaf("SchemeTerritory", EU_LOTL_SCHEME_TERRITORY);
+  writer.open("PolicyOrLegalNotice");
+  writer.localized(
+    "TSLLegalNotice",
+    requireText(input.legalNotice, "legalNotice"),
+  );
+  writer.close("PolicyOrLegalNotice");
+  writer.leaf(
+    "HistoricalInformationPeriod",
+    String(HISTORICAL_INFORMATION_PERIOD),
+  );
+  writer.open("PointersToOtherTSL");
+  pointers.forEach((pointer, index) =>
+    writeOtherTslPointer(
+      writer,
+      pointer,
+      index === 0 ? "selfPointer" : `pointers[${index - 1}]`,
+    ),
+  );
+  writer.close("PointersToOtherTSL");
+  writer.leaf("ListIssueDateTime", issue);
+  writer.open("NextUpdate");
+  writer.leaf("dateTime", nextUpdate);
+  writer.close("NextUpdate");
+  writer.open("DistributionPoints");
+  writer.leaf("URI", location);
+  writer.close("DistributionPoints");
+  writer.close("SchemeInformation");
   writer.close("TrustServiceStatusList");
   return `<?xml version="1.0" encoding="UTF-8"?>\n${writer.toString()}\n`;
 }

@@ -30,6 +30,7 @@ export function adminIndexHtml(): string {
     `<div class="action-row">
   <a href="/admin/trusted-lists/create" class="btn btn-outline">Create XML Trusted List</a>
   <a href="/admin/xml-applications" class="btn btn-outline">Manage EAA and QEAA Applications</a>
+  <a href="/admin/lotl" class="btn btn-outline">Test List of Trusted Lists</a>
 </div>`,
     { white: true, intro: { title: "ETSI TS 119 612 — XML / XAdES-B-B" } },
   )}${pageSection(

@@ -79,7 +79,21 @@ import { TslApplicationStore } from "../core/tsl612/authoring/application-store.
 import { TslApplicationService } from "../core/tsl612/authoring/application-service.js";
 import { parseTslSubmission } from "../core/tsl612/authoring/submission-parser.js";
 import { createTrustedListList } from "../core/tsl612/create-list.js";
-import { TSL_MEDIA_TYPE } from "../core/tsl612/constants.js";
+import { EU_LOTL_TSL_TYPE, TSL_MEDIA_TYPE } from "../core/tsl612/constants.js";
+import {
+  createListOfTrustedLists,
+  latestListOfTrustedLists,
+  lotlCandidates,
+  lotlDrift,
+  LOTL_LIST_KEY,
+  LotlError,
+  publishListOfTrustedLists,
+  readListOfTrustedListsPointers,
+  type LatestLotl,
+  type LotlIdentity,
+  type LotlPointer,
+} from "../core/tsl612/lotl.js";
+import { lotlAdminHtml, type LotlFormValues } from "./views/lotl-admin.js";
 import { readTrustedList } from "../core/tsl612/read.js";
 import type { TslProvider } from "../core/tsl612/model.js";
 import { type TslFamily } from "../core/tsl612/registry.js";
@@ -1505,8 +1519,12 @@ export function createWebServer(config: ServerConfig) {
     );
     const evaluation = stored ? parseTslInspector(stored) : null;
     let providers: readonly TslProvider[] = [];
+    /* A LOTL has pointers instead of providers, and readTrustedList refuses it. */
+    let lotlPointers: readonly LotlPointer[] | undefined;
     try {
-      providers = readTrustedList(artifacts.xml).providers ?? [];
+      if (artifacts.manifest.trustedList.tslType === EU_LOTL_TSL_TYPE)
+        lotlPointers = readListOfTrustedListsPointers(artifacts.xml);
+      else providers = readTrustedList(artifacts.xml).providers ?? [];
     } catch {
       // Keep the version page available when an intentionally broken XML
       // fixture cannot be parsed into provider details.
@@ -1534,9 +1552,120 @@ export function createWebServer(config: ServerConfig) {
             "TS 119 612",
           ),
           reassessControl(view, listKey, sequenceNumber),
+          lotlPointers,
         ),
       ),
     );
+  }
+
+  /**
+   * The test LOTL administration page. Rendered again with the submitted
+   * values when a create or publish is refused.
+   */
+  function sendLotlAdmin(
+    res: ServerResponse,
+    status: number,
+    method: string,
+    path: string,
+    requestId: string,
+    submitted: {
+      values?: LotlFormValues;
+      selected?: readonly string[];
+      error?: string;
+    } = {},
+  ): void {
+    let latest: LatestLotl | null = null;
+    let error = submitted.error;
+    try {
+      latest = latestListOfTrustedLists(trustedListStore);
+    } catch (failure) {
+      if (!(failure instanceof LotlError)) throw failure;
+      error ??= failure.message;
+    }
+    const candidates = lotlCandidates(publicationReader, trustedListStore);
+    sendHtml(
+      res,
+      status,
+      guiPage(
+        "Test List of Trusted Lists",
+        lotlAdminHtml({
+          listKey: LOTL_LIST_KEY,
+          latest,
+          candidates,
+          drift: latest ? lotlDrift(latest, candidates) : [],
+          canPublish: certificatesDir !== undefined,
+          now: new Date(),
+          ...submitted,
+          ...(error ? { error } : {}),
+        }),
+      ),
+    );
+    logRequest(method, path, status, requestId);
+  }
+
+  /**
+   * `POST /admin/lotl/create` and `/admin/lotl/publish`. The identity comes
+   * from the form; every pointer value comes from the selected lists' stored,
+   * verified XML inside the core.
+   */
+  async function handleLotlPublication(
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL,
+    body: string,
+    requestId: string,
+  ): Promise<void> {
+    const path = url.pathname;
+    const fields = parseFormBody(body);
+    const childListKeys = parseFormBodyMulti(body)["children"] ?? [];
+    const text = (name: string): string => fields[name]?.trim() ?? "";
+    const identity: LotlIdentity = {
+      schemeOperatorName: text("schemeOperatorName"),
+      schemeName: text("schemeName"),
+      schemeOperatorStreet: text("schemeOperatorStreet"),
+      schemeOperatorLocality: text("schemeOperatorLocality"),
+      ...(text("schemeOperatorPostalCode")
+        ? { schemeOperatorPostalCode: text("schemeOperatorPostalCode") }
+        : {}),
+      schemeOperatorCountry: text("schemeOperatorCountry").toUpperCase(),
+      schemeOperatorEmail: text("schemeOperatorEmail"),
+      schemeOperatorWebsite: text("schemeOperatorWebsite"),
+      ...(text("schemeOperatorTelephone")
+        ? { schemeOperatorTelephone: text("schemeOperatorTelephone") }
+        : {}),
+      schemeInformationUri: text("schemeInformationUri"),
+      legalNotice: text("legalNotice"),
+      ...(text("distributionPointUri")
+        ? { distributionPointUri: text("distributionPointUri") }
+        : {}),
+    };
+    const deps = {
+      store: trustedListStore,
+      reader: publicationReader,
+      certificatesDir,
+      publicBaseUrl: requestPublicOrigin(req, url),
+      inspectorClient,
+    };
+    try {
+      const result =
+        path === "/admin/lotl/create"
+          ? await createListOfTrustedLists({ identity, childListKeys }, deps)
+          : await publishListOfTrustedLists({ identity, childListKeys }, deps);
+      res.writeHead(303, {
+        ...securityHeaders(),
+        "Cache-Control": "no-store",
+        Location: `/lists/${LOTL_LIST_KEY}/versions/${result.sequenceNumber}`,
+      });
+      res.end();
+      logRequest("POST", path, 303, requestId);
+    } catch (failure) {
+      if (!(failure instanceof LotlError)) throw failure;
+      sendLotlAdmin(res, 400, "POST", path, requestId, {
+        values: fields,
+        selected: childListKeys,
+        error: failure.message,
+      });
+    }
   }
 
   function serveAsset(
@@ -2931,6 +3060,11 @@ ${
       return;
     }
 
+    if (path === "/admin/lotl") {
+      sendLotlAdmin(res, 200, "GET", path, requestId);
+      return;
+    }
+
     if (path === "/admin/trusted-lists/create" && signingConfigPath) {
       sendHtml(
         res,
@@ -4058,6 +4192,11 @@ ${outcome}
               logRequest("POST", path, 500, requestId);
             });
         }
+        return;
+      }
+
+      if (path === "/admin/lotl/create" || path === "/admin/lotl/publish") {
+        await handleLotlPublication(req, res, url, body, requestId);
         return;
       }
 

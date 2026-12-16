@@ -129,6 +129,39 @@ export interface TslProvider {
   readonly services: readonly TslService[];
 }
 
+/** One `OtherTSLPointer` of a list of the lists. */
+export interface TslOtherTslPointer {
+  readonly location: string;
+  readonly certificatesBase64Der: readonly string[];
+  readonly schemeOperatorNames: readonly string[];
+  readonly schemeTypeCommunityRules: readonly string[];
+  readonly schemeTerritory: string;
+  readonly tslType: string;
+  readonly mimeType: string;
+}
+
+/**
+ * A list of the lists (clause 5.3.3, `EUlistofthelists`). The self pointer is
+ * written from the scheme values and the signer certificate; `pointers` are the
+ * lists it points at. It carries no TrustServiceProviderList.
+ */
+export interface ListOfTrustedListsInput {
+  readonly sequenceNumber: number;
+  readonly schemeOperatorName: string;
+  readonly schemeOperatorAddress: TslPostalAddress;
+  readonly schemeOperatorElectronicAddress: TslElectronicAddress;
+  readonly schemeName: string;
+  readonly schemeInformationUri: string;
+  /** Written as `TSLLegalNotice`. */
+  readonly legalNotice: string;
+  /** The list's own location: DistributionPoints and the self pointer. */
+  readonly distributionPointUri: string;
+  readonly signerCertificatesBase64Der: readonly string[];
+  readonly pointers: readonly TslOtherTslPointer[];
+  readonly listIssueDateTime: string;
+  readonly nextUpdate: string;
+}
+
 /** A complete Trusted List, before it is signed. */
 export interface TrustedListInput {
   readonly schemeInformation: TslSchemeInformation;

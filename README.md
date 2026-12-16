@@ -87,9 +87,8 @@ APIs, or IAM Proxy Italia integration.
 - Generated Trusted Lists, certificates and signatures are **testing material**
   unless independently configured and governed otherwise.
 
-It also does not aggregate a List of Trusted Lists — only the mandatory pointer
-to the EU LOTL is published — and does not implement the EC TS02 notification
-API. It verifies signatures cryptographically but **evaluates no signer trust**:
+It does not implement the EC TS02 notification API. It verifies signatures
+cryptographically but **evaluates no signer trust**:
 `signerTrustStatus` is always `not_evaluated`, and no PKIX path is built.
 
 ## Main functionalities
@@ -188,6 +187,21 @@ publisher writes `SchemeName` as `<SchemeTerritory>:<Trusted List Name>`. The
 blank publishes the deployed site's stable
 `/lists/<list-key>/latest/trusted-list.xml` URL; enter a URL only when the XML is
 distributed from a different public address.
+
+### Test List of Trusted Lists
+
+With `TLP_CERTIFICATES_DIR` configured, open **Administration → Test List of
+Trusted Lists** to create a signed test LOTL from existing published XML Trusted
+Lists. Enter the test scheme operator details, select the child lists, and
+create the LOTL. Both the operator and scheme names must contain `TEST`. The
+page explains why a list cannot be selected and shows the LOTL signing
+certificate for configuring a test wallet.
+
+The LOTL uses `/lists/eu-test-lotl/latest/trusted-list.xml`. Publishing a new
+selection creates a new immutable version. Pointers use each child's published
+distribution URL and the certificate that actually signed it. They do not
+change the child list's own pointer to the EU LOTL. Configure the wallet to
+trust the test LOTL signer separately; this list has no official standing.
 
 ### Intentionally broken fixtures
 

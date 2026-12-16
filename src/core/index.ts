@@ -235,6 +235,7 @@ export {
   TSL_TYPE_EU_GENERIC,
   TSL_MEDIA_TYPE,
   STATUS_DETERMINATION_EU_APPROPRIATE,
+  STATUS_DETERMINATION_EU_LOTL,
   HISTORICAL_INFORMATION_PERIOD,
   SVCTYPE_EAA,
   SVCTYPE_QEAA,
@@ -251,11 +252,36 @@ export {
   type TslFamily,
   type TslServiceProfile,
 } from "./tsl612/registry.js";
-export { compileTrustedList, TslCompileError } from "./tsl612/compile.js";
+export {
+  compileTrustedList,
+  compileListOfTrustedLists,
+  TslCompileError,
+} from "./tsl612/compile.js";
+export {
+  LOTL_LIST_KEY,
+  LOTL_FAMILY,
+  LotlError,
+  latestListOfTrustedLists,
+  lotlCandidates,
+  lotlDrift,
+  createListOfTrustedLists,
+  publishListOfTrustedLists,
+  type LotlIdentity,
+  type LatestLotl,
+  type LotlCandidate,
+  type LotlChildPointer,
+  type LotlDriftItem,
+  type LotlPointer,
+  type LotlPublishDeps,
+  type LotlPublishResult,
+} from "./tsl612/lotl.js";
 export {
   readTrustedList,
   readTrustedListMetadata,
+  readListOfTrustedListsPointers,
+  readListOfTrustedListsScheme,
   TslReadError,
+  type ListOfTrustedListsScheme,
 } from "./tsl612/read.js";
 export { validateTslXml, resetTslSchemaValidator } from "./tsl612/schema.js";
 export { VENDORED_SCHEMAS } from "./tsl612/schema-sources.js";

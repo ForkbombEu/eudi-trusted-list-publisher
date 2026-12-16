@@ -30,8 +30,8 @@ TS 119 612; they are not a Pub-EAA XML rendition.
 
 1. **TS 119 602 List of Trusted Entities (LoTE)** — implemented, JSON/JAdES.
 2. **TS 119 612 national Trusted List (TSL)** — implemented, XML/XAdES-B-B.
-3. **List of Trusted Lists (LoTL)** — not aggregated. Only the mandatory
-   _pointer_ to the EU LOTL is published, as clause 5.3.13 requires.
+3. **List of Trusted Lists (LoTL)** — test-only aggregation of published XML
+   Trusted Lists. National lists still publish a pointer to the EU LOTL.
 4. **EC TS02 provider notification/publication API** — out of scope.
 
 ## Primary standards

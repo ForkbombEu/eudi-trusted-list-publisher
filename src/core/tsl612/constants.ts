@@ -56,6 +56,10 @@ export const EU_LOTL_SCHEME_TERRITORY = "EU";
 export const EU_LOTL_SCHEME_RULES =
   "http://uri.etsi.org/TrstSvc/TrustedList/schemerules/EUlistofthelists";
 
+/** Clause 5.3.8: the approach a list of the lists states. */
+export const STATUS_DETERMINATION_EU_LOTL =
+  "http://uri.etsi.org/TrstSvc/TrustedList/StatusDetn/EUlistofthelists";
+
 /** Clause 5.5.1: the two service types this publisher lists. */
 export const SVCTYPE_EAA = "http://uri.etsi.org/TrstSvc/Svctype/EAA";
 export const SVCTYPE_QEAA = "http://uri.etsi.org/TrstSvc/Svctype/EAA/Q";

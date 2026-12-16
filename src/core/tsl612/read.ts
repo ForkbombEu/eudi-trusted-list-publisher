@@ -15,6 +15,7 @@
 import { XmlDocument, type XmlElement } from "libxml2-wasm";
 import {
   DEFAULT_LANGUAGE,
+  EU_LOTL_TSL_TYPE,
   HISTORICAL_INFORMATION_PERIOD,
   NS_TSL,
   NS_TSLX,
@@ -22,9 +23,11 @@ import {
   TSL_VERSION_IDENTIFIER,
 } from "./constants.js";
 import type {
+  ListOfTrustedListsInput,
   TrustedListInput,
   TslDigitalIdentity,
   TslElectronicAddress,
+  TslOtherTslPointer,
   TslPostalAddress,
   TslProvider,
   TslService,
@@ -465,6 +468,119 @@ export function readTrustedListMetadata(xml: string): TrustedListMetadata {
       "tsl:TrustServiceProviderList/tsl:TrustServiceProvider/tsl:TSPServices/tsl:TSPService",
       NS,
     ).length,
+  };
+}
+
+/** The scheme values of a list of the lists that its operator chose. */
+export type ListOfTrustedListsScheme = Pick<
+  ListOfTrustedListsInput,
+  | "schemeOperatorName"
+  | "schemeOperatorAddress"
+  | "schemeOperatorElectronicAddress"
+  | "schemeName"
+  | "schemeInformationUri"
+  | "legalNotice"
+  | "distributionPointUri"
+>;
+
+function listOfTrustedListsScheme(document: XmlDocument): XmlElement {
+  const scheme = element(document.root.get("tsl:SchemeInformation", NS));
+  if (!scheme)
+    throw new TslReadError("The Trusted List has no SchemeInformation.");
+  const tslType = textOf(scheme, "tsl:TSLType");
+  if (tslType !== EU_LOTL_TSL_TYPE)
+    throw new TslReadError(
+      `The Trusted List is not a list of the lists: TSLType is '${tslType ?? ""}'.`,
+    );
+  return scheme;
+}
+
+/**
+ * Every `OtherTSLPointer` of a list of the lists, in document order. The
+ * national reader takes only the first pointer, which on a list of the lists
+ * is its pointer to itself.
+ */
+export function readListOfTrustedListsPointers(
+  xml: string,
+): TslOtherTslPointer[] {
+  using document = parse(xml);
+  const scheme = listOfTrustedListsScheme(document);
+  return scheme
+    .find("tsl:PointersToOtherTSL/tsl:OtherTSLPointer", NS)
+    .map((node) => {
+      const pointer = element(node);
+      if (!pointer)
+        throw new TslReadError("An OtherTSLPointer is not an element.");
+      const info = "tsl:AdditionalInformation/tsl:OtherInformation";
+      return {
+        location: requiredText(pointer, "tsl:TSLLocation", "TSLLocation"),
+        certificatesBase64Der: allText(
+          pointer,
+          "tsl:ServiceDigitalIdentities/tsl:ServiceDigitalIdentity/tsl:DigitalId/tsl:X509Certificate",
+        ),
+        schemeOperatorNames: allText(
+          pointer,
+          `${info}/tsl:SchemeOperatorName/tsl:Name`,
+        ),
+        schemeTypeCommunityRules: allText(
+          pointer,
+          `${info}/tsl:SchemeTypeCommunityRules/tsl:URI`,
+        ),
+        schemeTerritory: requiredText(
+          pointer,
+          `${info}/tsl:SchemeTerritory`,
+          "pointer scheme territory",
+        ),
+        tslType: requiredText(
+          pointer,
+          `${info}/tsl:TSLType`,
+          "pointer TSL type",
+        ),
+        mimeType: requiredText(
+          pointer,
+          `${info}/tslx:MimeType`,
+          "pointer MIME type",
+        ),
+      };
+    });
+}
+
+/** The operator-chosen scheme values of a list of the lists, from its bytes. */
+export function readListOfTrustedListsScheme(
+  xml: string,
+): ListOfTrustedListsScheme {
+  using document = parse(xml);
+  const scheme = listOfTrustedListsScheme(document);
+  const address = element(scheme.get("tsl:SchemeOperatorAddress", NS));
+  if (!address)
+    throw new TslReadError("The Trusted List has no SchemeOperatorAddress.");
+  return {
+    schemeOperatorName: requiredText(
+      scheme,
+      "tsl:SchemeOperatorName/tsl:Name",
+      "SchemeOperatorName",
+    ),
+    schemeOperatorAddress: readPostalAddress(address, "scheme operator"),
+    schemeOperatorElectronicAddress: readElectronicAddress(
+      address,
+      "scheme operator",
+    ),
+    schemeName: requiredText(scheme, "tsl:SchemeName/tsl:Name", "SchemeName"),
+    schemeInformationUri: requiredText(
+      scheme,
+      "tsl:SchemeInformationURI/tsl:URI",
+      "SchemeInformationURI",
+    ),
+    legalNotice: requiredText(
+      scheme,
+      "tsl:PolicyOrLegalNotice/tsl:TSLLegalNotice",
+      "TSLLegalNotice",
+    ),
+    distributionPointUri: requiredText(
+      scheme,
+      "tsl:DistributionPoints/tsl:URI",
+      "DistributionPoints",
+    ),
   };
 }
 

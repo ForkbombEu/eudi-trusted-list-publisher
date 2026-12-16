@@ -17,6 +17,8 @@ import { displayDateTime, type PickerVersion } from "./version-picker.js";
 import { fixtureExpectationsHtml } from "./inspector-panel.js";
 import { countChip, pageHero, pageSection, panelHead } from "./layout.js";
 import { failureDetailsHtml } from "./failure-details.js";
+import { lotlPointersHtml } from "./lotl-admin.js";
+import type { LotlPointer } from "../../core/tsl612/lotl.js";
 import { getTslProfile } from "../../core/tsl612/registry.js";
 import type { TslApplicationRecord } from "../../core/tsl612/authoring/application-model.js";
 import type {
@@ -366,6 +368,8 @@ export function trustedListVersionHtml(
   versions: readonly PickerVersion[],
   brokenSection: string,
   reassess?: TrustedListReassess,
+  /** Set for a List of Trusted Lists: its pointers replace the provider table. */
+  lotlPointers?: readonly LotlPointer[],
 ): string {
   const base = `/api/v1/lists/${encodeURIComponent(listKey)}/versions/${sequenceNumber}`;
   const tsl = manifest.trustedList;
@@ -415,8 +419,10 @@ export function trustedListVersionHtml(
     inspector: evaluation,
     fixtureExpectations: fixtureExpectationsHtml(fixtureMetadataJson),
     ...(reassess ? { reassess } : {}),
-    entityCount: tsl.providerCount,
-    entities: `${providerTable}
+    entityCount: lotlPointers ? lotlPointers.length : tsl.providerCount,
+    entities: lotlPointers
+      ? lotlPointersHtml(lotlPointers)
+      : `${providerTable}
 <p class="field-help">Allowed profiles: ${manifest.serviceProfiles.allowedServiceProfiles.length > 0 ? manifest.serviceProfiles.allowedServiceProfiles.map((profile) => `<code>${escape(profile)}</code>`).join(", ") : "not recorded"}</p>`,
     details: `
 <h3 class="subsection-heading">List Information</h3>

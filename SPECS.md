@@ -28,7 +28,6 @@ must never be committed or uploaded through a public web interface.
 Historical. TS 119 612, XML and XAdES were non-goals of the first slice and are
 now implemented; see "Phase 10" below. The remaining non-goals are:
 
-- LoTL aggregation — only the mandatory pointer to the EU LOTL is published
 - EC TS02 notification/registration API
 - hosted key custody
 - database and authentication
