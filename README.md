@@ -400,6 +400,9 @@ signing-material directories across redeployments. See
 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md#coolify-docker-compose) for the
 configuration, storage, and backup requirements.
 
+The runtime image contains Node.js but not npm or npx. Dependency installation
+and compilation happen in the build stage.
+
 ### Backups
 
 In order of importance:

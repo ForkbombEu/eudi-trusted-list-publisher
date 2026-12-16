@@ -12,7 +12,7 @@ COPY scripts/copy-xml-schemas.mjs ./scripts/
 
 RUN npm run build && npm prune --omit=dev
 
-FROM node:24-alpine AS runtime
+FROM alpine:3.25 AS runtime
 
 ENV NODE_ENV=production \
     TLP_HOST=0.0.0.0 \
@@ -22,13 +22,14 @@ WORKDIR /app
 
 RUN addgroup -S -g 10001 publisher \
     && adduser -S -u 10001 -G publisher publisher \
-    && apk add --no-cache openssl \
+    && apk add --no-cache libstdc++ openssl \
     && mkdir -p \
       /var/lib/eudi-trusted-list-publisher/publications \
       /var/lib/eudi-trusted-list-publisher/authoring \
       /var/lib/eudi-trusted-list-publisher/certificates \
     && chown -R publisher:publisher /app /var/lib/eudi-trusted-list-publisher
 
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
 COPY --from=build --chown=publisher:publisher /app/package.json ./package.json
 COPY --from=build --chown=publisher:publisher /app/node_modules ./node_modules
 COPY --from=build --chown=publisher:publisher /app/dist ./dist
