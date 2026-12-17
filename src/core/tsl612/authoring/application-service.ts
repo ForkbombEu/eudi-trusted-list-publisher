@@ -20,6 +20,7 @@
  */
 import { subjectKeyIdentifierBase64 } from "../../model/x509-ski.js";
 import { readTrustedList } from "../read.js";
+import { applyTslEdit, assertTslEditRoundTrip, tslEditDocument, tslEditFields, validateTslEdit, type TslEditDocument } from "../edit.js";
 import {
   assessTrustedListCandidate,
   commitTrustedListPublication,
@@ -186,6 +187,12 @@ export interface ProviderCountryCorrection {
   readonly countryCode: string;
 }
 
+export interface TslEditResult {
+  readonly listKey: string;
+  readonly sequenceNumber: number;
+  readonly trustedListXmlSha256: string;
+}
+
 export interface ProviderCountryCorrectionResult {
   readonly listKey: string;
   readonly sequenceNumber: number;
@@ -335,7 +342,7 @@ export class TslApplicationService {
     current: { sequence: number; input: TrustedListInput } | null,
     issue: Date,
     mutate: (providers: TslProvider[]) => TslProvider[] | { error: string },
-  ): { input: TrustedListInput; sequence: number } | { error: string } {
+  ): { input: TrustedListInput; sequence: number; baseline: TslEditDocument } | { error: string } {
     const issueTime = publicationInstant(issue);
     /* Six calendar months, the cap clause 5.3.15 sets, clamped at month end. */
     const nextUpdate = publicationInstant(
@@ -394,7 +401,24 @@ export class TslApplicationService {
       },
       ...(mutated.length > 0 ? { providers: mutated } : {}),
     };
-    return { input, sequence };
+    const baseline = tslEditDocument(input);
+    const previousManifest = current
+      ? this.config.store.loadVersion(config.listKey, current.sequence).artifacts?.manifest
+      : undefined;
+    const previousBaseline = (previousManifest as (typeof previousManifest & { tslEditConfig?: TslEditDocument }) | undefined)?.tslEditConfig;
+    if (current && previousBaseline) {
+      const oldFields = new Map(tslEditFields(previousBaseline).map((field) => [field.name, field.value]));
+      const configFields = tslEditFields(baseline);
+      const publishedFields = new Map(tslEditFields(tslEditDocument(current.input)).map((field) => [field.name, field.value]));
+      const retained: Record<string, string> = {};
+      for (const field of configFields) {
+        if (field.name.startsWith("edit.schemeInformation.") &&
+            oldFields.get(field.name) === field.value && publishedFields.has(field.name))
+          retained[field.name] = publishedFields.get(field.name)!;
+      }
+      return { input: applyTslEdit(input, retained), sequence, baseline };
+    }
+    return { input, sequence, baseline };
   }
 
   /** What the administration shows before an administrator publishes. */
@@ -543,6 +567,7 @@ export class TslApplicationService {
       } catch (error) {
         return localPreflightFailure<TslApplicationRecord>(error);
       }
+      prepared = { ...prepared, manifest: Object.assign({}, prepared.manifest, { tslEditConfig: { schemeInformation: built.baseline.schemeInformation, providers: [] } }) };
       const gate = await this.assessForGate(prepared);
       if (!gate.allowed)
         return {
@@ -720,6 +745,7 @@ export class TslApplicationService {
       } catch (error) {
         return localPreflightFailure<TslApplicationRecord>(error);
       }
+      prepared = { ...prepared, manifest: Object.assign({}, prepared.manifest, { tslEditConfig: { schemeInformation: built.baseline.schemeInformation, providers: [] } }) };
       const gate = await this.assessForGate(prepared);
       if (!gate.allowed)
         return {
@@ -832,6 +858,93 @@ export class TslApplicationService {
       : { ...record, state: "published", publication };
     this.config.applications.write(updated);
     return succeed(updated);
+  }
+
+  /** Read the authenticated current version for the administrator edit form. */
+  getEdit(listKey: string): TslServiceResult<{ sequenceNumber: number; edit: TslEditDocument }> {
+    if (!this.config.trustedListConfig(listKey))
+      return fail("No XML Trusted List is configured with this key.", "NO_LIST");
+    const current = this.currentInput(listKey);
+    if (!current) return fail("This list has no published version.", "NOT_PUBLISHED");
+    if ("error" in current) return fail(current.error, "CORRUPT");
+    try {
+      assertTslEditRoundTrip(this.config.store.loadVersion(listKey, current.sequence).artifacts!.xml, current.input);
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : String(error), "UNSUPPORTED_XML");
+    }
+    return succeed({ sequenceNumber: current.sequence, edit: tslEditDocument(current.input) });
+  }
+
+  /** Publish edits to an authenticated current version, without changing service identities or lifecycle. */
+  async edit(listKey: string, expectedSequence: number, fields: Record<string, string>): Promise<TslServiceResult<TslEditResult>> {
+    return this.withListLock(listKey, async () => {
+      const config = this.config.trustedListConfig(listKey);
+      if (!config) return fail("No XML Trusted List is configured with this key.", "NO_LIST");
+      const current = this.currentInput(listKey);
+      if (!current) return fail("This list has no published version.", "NOT_PUBLISHED");
+      if ("error" in current) return fail(current.error, "CORRUPT");
+      if (!Number.isSafeInteger(expectedSequence) || expectedSequence !== current.sequence)
+        return fail("The list has changed since this form was opened. Reload and review the current version.", "STALE");
+      try {
+        assertTslEditRoundTrip(this.config.store.loadVersion(listKey, current.sequence).artifacts!.xml, current.input);
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : String(error), "UNSUPPORTED_XML");
+      }
+      const material = this.signingMaterial(config);
+      if ("error" in material) return fail(material.error, "NO_SIGNING_MATERIAL");
+      const family = this.config.store.loadVersion(listKey, current.sequence).artifacts?.manifest.family;
+      if (!family) return fail("The current manifest cannot be read.", "CORRUPT");
+      const issue = this.now();
+      const built = this.nextInput(config, current, issue, (providers) => providers);
+      if ("error" in built) return fail(built.error);
+      let input: TrustedListInput;
+      try {
+        input = applyTslEdit({
+          ...current.input,
+          schemeInformation: {
+            ...current.input.schemeInformation,
+            sequenceNumber: built.sequence,
+            listIssueDateTime: built.input.schemeInformation.listIssueDateTime,
+            nextUpdate: built.input.schemeInformation.nextUpdate,
+          },
+        }, fields);
+        validateTslEdit(input);
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : String(error), "INVALID_EDIT");
+      }
+      let prepared: PreparedTrustedList;
+      try {
+        prepared = prepareTrustedListPublication({
+          store: this.config.store, listKey, family, input,
+          privateKeyPem: material.key, certificatePem: material.certificate,
+          publishedAt: issue, signingTime: issue, allowedServiceProfiles: config.allowedServiceProfiles,
+        });
+      } catch (error) {
+        return localPreflightFailure<TslEditResult>(error);
+      }
+      const previousManifest = this.config.store.loadVersion(listKey, current.sequence).artifacts?.manifest;
+      const previousBaseline = (previousManifest as (typeof previousManifest & { tslEditConfig?: TslEditDocument }) | undefined)?.tslEditConfig;
+      const baselineFields = new Map(tslEditFields(previousBaseline ?? tslEditDocument(current.input)).map((field) => [field.name, field.value]));
+      const publishedFields = new Map(tslEditFields(tslEditDocument(current.input)).map((field) => [field.name, field.value]));
+      for (const field of tslEditFields(built.baseline))
+        if (field.name.startsWith("edit.schemeInformation.") && Object.hasOwn(fields, field.name) && fields[field.name] !== publishedFields.get(field.name))
+          baselineFields.set(field.name, field.value);
+      const baselineInput = applyTslEdit(current.input, Object.fromEntries([...baselineFields].filter(([name]) => name.startsWith("edit.schemeInformation."))));
+      prepared = { ...prepared, manifest: Object.assign({}, prepared.manifest, {
+        tslEditConfig: { schemeInformation: tslEditDocument(baselineInput).schemeInformation, providers: [] },
+      }) };
+      const gate = await this.assessForGate(prepared);
+      if (!gate.allowed)
+        return { ...fail<TslEditResult>(gate.error ?? "The Inspector gate refused the candidate.", "INSPECTOR_GATE_REJECTED"), inspector: gate.evaluation };
+      let published: PreparedTrustedList;
+      try {
+        published = commitTrustedListPublication(this.config.store, prepared);
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : String(error), "STORE_FAILED");
+      }
+      const warning = await this.evaluate(published, gate.evaluation);
+      return succeed({ listKey, sequenceNumber: published.sequenceNumber, trustedListXmlSha256: published.manifest.trustedListXmlSha256 }, warning);
+    });
   }
 
   /**
@@ -1012,6 +1125,7 @@ export class TslApplicationService {
       } catch (error) {
         return localPreflightFailure<ProviderCountryCorrectionResult>(error);
       }
+      prepared = { ...prepared, manifest: Object.assign({}, prepared.manifest, { tslEditConfig: { schemeInformation: built.baseline.schemeInformation, providers: [] } }) };
       const gate = await this.assessForGate(prepared);
       if (!gate.allowed)
         return {

@@ -76,7 +76,7 @@ ${failure}
     <td>${row.families.map((family) => familyChip(family)).join("")}</td>
     <td>${escape(row.standard)}</td>
     <td>${escape(row.schemeName)}</td>
-    <td><button type="button" class="btn btn-destructive btn-sm" onclick="document.getElementById('${dialogId}').showModal()">Delete</button></td>
+    <td><a href="/admin/lists/${encodeURIComponent(row.listKey)}/edit" class="btn btn-outline btn-sm">Edit</a> <button type="button" class="btn btn-destructive btn-sm" onclick="document.getElementById('${dialogId}').showModal()">Delete</button></td>
   </tr>
   <dialog id="${dialogId}" class="delete-list-dialog" aria-labelledby="${dialogId}-title">
     <div class="delete-list-dialog__content">

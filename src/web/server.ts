@@ -98,6 +98,9 @@ import {
   type LotlPointer,
 } from "../core/tsl612/lotl.js";
 import { lotlAdminHtml, type LotlFormValues } from "./views/lotl-admin.js";
+import { adminManageListsHtml } from "./views/admin.js";
+import { tslEditHtml } from "./views/tsl612-edit.js";
+import { jsonListEditHtml } from "./views/json-list-edit.js";
 import { readTrustedList } from "../core/tsl612/read.js";
 import type { TslProvider } from "../core/tsl612/model.js";
 import { type TslFamily } from "../core/tsl612/registry.js";
@@ -973,9 +976,22 @@ export function createWebServer(config: ServerConfig) {
         listKey: entry.listKey,
         standard: "TS 119 612" as const,
         families: [...entry.allowedServiceProfiles],
-        schemeName: entry.schemeName,
+        schemeName:
+          tslApplicationService?.getEdit(entry.listKey).value?.edit
+            .schemeInformation.schemeName ?? entry.schemeName,
       })),
     ].sort((left, right) => left.listKey.localeCompare(right.listKey));
+  }
+
+  async function managedListsForDisplay() {
+    return Promise.all(managedLists().map(async (row) => {
+      if (row.standard !== "TS 119 602" || !appService) return row;
+      const current = await appService.getListEdit(row.listKey);
+      const schemeName = current.success
+        ? current.data.document.LoTE.ListAndSchemeInformation.SchemeName?.[0]?.value
+        : undefined;
+      return typeof schemeName === "string" ? { ...row, schemeName } : row;
+    }));
   }
 
   function deleteManagedList(listKey: string):
@@ -3112,6 +3128,12 @@ ${
       return;
     }
 
+    const editKey = listEditKey(path);
+    if (editKey !== null) {
+      await sendListEdit(res, editKey, requestId, "GET", path);
+      return;
+    }
+
     if (path === "/admin/xml-applications" && tslApplicationService) {
       sendHtml(
         res,
@@ -3162,19 +3184,12 @@ ${
     }
 
     if (path === "/admin/lists" && signingConfigPath) {
-      import("../web/views/admin.js")
-        .then(({ adminManageListsHtml }) => {
-          sendHtml(
-            res,
-            200,
-            guiPage("Manage Lists", adminManageListsHtml(managedLists())),
-          );
-          logRequest("GET", path, 200, requestId);
-        })
-        .catch(() => {
-          send500(res, requestId);
-          logRequest("GET", path, 500, requestId);
-        });
+      sendHtml(
+        res,
+        200,
+        guiPage("Manage Lists", adminManageListsHtml(await managedListsForDisplay())),
+      );
+      logRequest("GET", path, 200, requestId);
       return;
     }
 
@@ -3836,6 +3851,113 @@ ${pageSection(fixturePanelHtml(JSON.stringify(result.fixture)), {
     logRequest("GET", path, 200, requestId);
   }
 
+  function listEditKey(path: string): string | null {
+    const match = /^\/admin\/lists\/([^/]+)\/edit$/.exec(path);
+    if (!match) return null;
+    try {
+      return decodeURIComponent(match[1]!);
+    } catch {
+      return null;
+    }
+  }
+
+  async function sendListEdit(
+    res: ServerResponse,
+    listKey: string,
+    requestId: string,
+    method: "GET" | "POST",
+    path: string,
+    error?: string,
+    fields?: Record<string, string>,
+  ): Promise<void> {
+    const xml = signingConfig && findTrustedListConfig(signingConfig, listKey);
+    const json = signingConfig?.lists.find((entry) => entry.listKey === listKey);
+    if ((!xml && !json) || (xml && !tslApplicationService) || (json && !appService)) {
+      send404(res);
+      logRequest(method, path, 404, requestId);
+      return;
+    }
+    const status = error ? 400 : 200;
+    if (xml && tslApplicationService) {
+      const current = tslApplicationService.getEdit(listKey);
+      if (!current.ok || !current.value) {
+        sendHtml(res, 400, guiPage("Edit Trusted List", `<p class="error-msg">${escapeHtml(current.error ?? "The list cannot be edited.")}</p>`));
+        logRequest(method, path, 400, requestId);
+        return;
+      }
+      const sequenceNumber = fields ? Number(fields["expectedSequence"]) : current.value.sequenceNumber;
+      sendHtml(res, status, guiPage("Edit Trusted List", tslEditHtml({
+        listKey,
+        sequenceNumber,
+        edit: current.value.edit,
+        ...(error ? { error } : {}),
+        ...(fields ? { fields } : {}),
+      })));
+    } else if (json && appService) {
+      const current = await appService.getListEdit(listKey);
+      if (!current.success) {
+        sendHtml(res, 400, guiPage("Edit Trusted List", `<p class="error-msg">${escapeHtml(current.error)}</p>`));
+        logRequest(method, path, 400, requestId);
+        return;
+      }
+      const data = fields
+        ? { ...current.data, sequenceNumber: Number(fields["expectedSequence"]) }
+        : current.data;
+      sendHtml(res, status, guiPage("Edit Trusted List", jsonListEditHtml(listKey, data, error, fields)));
+    }
+    logRequest(method, path, status, requestId);
+  }
+
+  async function handleListEdit(
+    res: ServerResponse,
+    listKey: string,
+    body: string,
+    requestId: string,
+    path: string,
+  ): Promise<void> {
+    const fields = parseFormBody(body);
+    const xml = signingConfig && findTrustedListConfig(signingConfig, listKey);
+    const json = signingConfig?.lists.find((entry) => entry.listKey === listKey);
+    if (xml && tslApplicationService) {
+      const result = await tslApplicationService.edit(
+        listKey,
+        Number(fields["expectedSequence"]),
+        fields,
+      );
+      if (!result.ok || !result.value) {
+        await sendListEdit(res, listKey, requestId, "POST", path,
+          [result.error ?? "The edit was refused.", ...(result.findings ?? [])].join(" "), fields);
+        return;
+      }
+      sendListEditSuccess(res, listKey, result.value.sequenceNumber, result.warning);
+    } else if (json && appService) {
+      const result = await appService.editList(listKey, fields);
+      if (!result.success) {
+        await sendListEdit(res, listKey, requestId, "POST", path, result.error, fields);
+        return;
+      }
+      sendListEditSuccess(res, listKey, result.data.sequenceNumber, result.warning);
+    } else {
+      send404(res);
+      logRequest("POST", path, 404, requestId);
+      return;
+    }
+    logRequest("POST", path, 200, requestId);
+  }
+
+  function sendListEditSuccess(
+    res: ServerResponse,
+    listKey: string,
+    sequenceNumber: number,
+    warning?: string,
+  ): void {
+    const versionUrl = `/lists/${encodeURIComponent(listKey)}/versions/${sequenceNumber}`;
+    sendHtml(res, 200, guiPage("Trusted List updated", `${pageHero({ title: "Trusted List updated" })}${pageSection(`
+<p>Published version ${sequenceNumber}. Earlier versions remain unchanged.</p>
+${warning ? `<p class="warn-msg">${escapeHtml(warning)}</p>` : ""}
+<p><a href="${versionUrl}">View the published version</a></p>`)}`));
+  }
+
   /** The list key of `/admin/xml-lists/<key>/country-correction`, or null. */
   function countryCorrectionListKey(path: string): string | null {
     const match = /^\/admin\/xml-lists\/([^/]+)\/country-correction$/.exec(
@@ -4227,6 +4349,12 @@ ${outcome}
         return;
       }
 
+      const editKey = listEditKey(path);
+      if (editKey !== null) {
+        await handleListEdit(res, editKey, body, requestId, path);
+        return;
+      }
+
       const reassessMatch = path.match(
         /^\/admin\/lists\/([a-z0-9_.@()-]+)\/versions\/(\d+)\/reassess$/,
       );
@@ -4255,22 +4383,15 @@ ${outcome}
           res.end();
           logRequest("POST", path, 303, requestId);
         } else {
-          import("../web/views/admin.js")
-            .then(({ adminManageListsHtml }) => {
-              sendHtml(
-                res,
-                400,
-                guiPage(
-                  "Manage Lists",
-                  adminManageListsHtml(managedLists(), result.error),
-                ),
-              );
-              logRequest("POST", path, 400, requestId);
-            })
-            .catch(() => {
-              send500(res, requestId);
-              logRequest("POST", path, 500, requestId);
-            });
+          sendHtml(
+            res,
+            400,
+            guiPage(
+              "Manage Lists",
+              adminManageListsHtml(await managedListsForDisplay(), result.error),
+            ),
+          );
+          logRequest("POST", path, 400, requestId);
         }
         return;
       }

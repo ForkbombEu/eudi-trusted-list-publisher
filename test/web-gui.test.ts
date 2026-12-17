@@ -499,8 +499,11 @@ describe("Manage Lists", () => {
       const page = await httpGet(`${url}/admin/lists`, cookie);
       expect(page.status).toBe(200);
       expect(page.body).toContain("Manage Lists");
+      expect(page.body).toContain(`/admin/lists/${listKey}/edit`);
       expect(page.body).toContain("delete-list-dialog");
       expect(page.body).toContain("Delete list permanently");
+      expect((await httpGet(`${url}/admin/lists/${listKey}/edit`)).status).toBe(403);
+      expect((await httpPost(`${url}/admin/lists/${listKey}/edit`, "")).status).toBe(403);
 
       const deleted = await httpPost(
         `${url}/admin/lists/${listKey}/delete`,

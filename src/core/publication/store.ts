@@ -210,6 +210,7 @@ const MANIFEST_KEYS: Array<keyof Manifest> = [
   "signatureValid",
   "etsiSchemaValid",
   "signerTrustStatus",
+  "jsonEditConfig",
   "publicationProfile",
   "mediaType",
 ];
@@ -264,6 +265,8 @@ function validateManifestComplete(
   if (m.signatureValid !== true) return null;
   if (m.etsiSchemaValid !== true) return null;
   if (m.signerTrustStatus !== "not_evaluated") return null;
+  if (m.jsonEditConfig !== undefined &&
+      (typeof m.jsonEditConfig !== "object" || m.jsonEditConfig === null || Array.isArray(m.jsonEditConfig))) return null;
   if (m.publicationProfile !== undefined) {
     if (m.publicationProfile !== APTITUDE_PILOT_PROFILE) return null;
     if (m.mediaType !== APTITUDE_LOTE_MEDIA_TYPE) return null;

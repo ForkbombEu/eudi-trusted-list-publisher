@@ -67,6 +67,8 @@ export interface Manifest {
   signatureValid: boolean;
   etsiSchemaValid: boolean;
   signerTrustStatus: "not_evaluated";
+  /** Public scheme configuration at the time this version was published. */
+  jsonEditConfig?: Record<string, unknown>;
   /**
    * Written only for a pilot publication, so every existing ETSI manifest
    * stays byte-identical. A reader treats their absence as ETSI/application/jose.

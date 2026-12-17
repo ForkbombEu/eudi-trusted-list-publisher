@@ -4,6 +4,7 @@ import { compileForProfile } from "../compile/compile.js";
 import {
   getProfile,
   profileForLoTEType,
+  isEnabledProfileFamily,
   type EnabledProfileFamily,
 } from "../profiles/registry.js";
 import type {
@@ -28,7 +29,7 @@ import {
   isInspectorGateEnabled,
   type InspectorGatePolicy,
 } from "../inspector/publication-gate.js";
-import type { PublicationStore } from "../publication/store.js";
+import { loadVersionArtifacts, type PublicationStore } from "../publication/store.js";
 import { validateEtsiStruct } from "../validate/validate.js";
 import { sign as signLote } from "../signing/signing.js";
 import { verify } from "../verification/verification.js";
@@ -64,6 +65,8 @@ import {
 } from "./submission-parser.js";
 import {
   loadLatestPublication,
+  convertLoTEToAuthoringEntities,
+  checkLosslessPreservation,
   checkServiceIdentifierUniqueness,
   assembleNextList,
   restateServiceStatusTimes,
@@ -75,6 +78,8 @@ import {
   buildFixtureMetadata,
   type AppliedMutation,
 } from "./defects.js";
+import { applyJsonListEdit, type JsonListEditData } from "./json-list-edit.js";
+import { DEFAULT_PUBLICATION_PROFILE } from "../profiles/aptitude-pr135-1941b7f.js";
 
 export type ServiceResult<T> =
   | { success: true; data: T; message?: string; warning?: string }
@@ -497,10 +502,43 @@ export class ApplicationService {
     input: AuthoringInput,
     listEntry: SigningConfigEntry,
     targetListKey: string,
+    editedDocument?: LoTEDocument,
   ): Promise<CandidateOutcome> {
     let compileResult;
     try {
       compileResult = compileForProfile(family, input);
+      const latest = await loadLatestPublication(
+        this.publicationStore,
+        targetListKey,
+        family,
+      );
+      const expectedSequence = latest.exists ? latest.sequenceNumber + 1 : 1;
+      if (input.loTESequenceNumber !== expectedSequence) {
+        return {
+          success: false,
+          error: "The list has changed since this publication was prepared. Reload and try again.",
+          errorCode: "STALE_SEQUENCE",
+        };
+      }
+      if (editedDocument) {
+        compileResult.document = editedDocument;
+      } else if (latest.exists) {
+        const artifacts = await loadVersionArtifacts(
+          this.publicationStore.publicationDir, targetListKey, latest.sequenceNumber, 10 * 1024 * 1024,
+        );
+        const baseline = (artifacts.artifacts?.manifest as {
+          jsonEditConfig?: Record<string, unknown>;
+        } | undefined)?.jsonEditConfig;
+        if (baseline) {
+          const generated = compileResult.document.LoTE.ListAndSchemeInformation;
+          const previous = latest.loteDocument.LoTE.ListAndSchemeInformation;
+          for (const key of ["SchemeName", "SchemeOperatorAddress", "SchemeInformationURI", "PolicyOrLegalNotice"] as const) {
+            if (JSON.stringify(generated[key]) === JSON.stringify(baseline[key])) {
+              Object.assign(generated, { [key]: previous[key] });
+            }
+          }
+        }
+      }
     } catch (e) {
       return {
         success: false,
@@ -647,12 +685,14 @@ export class ApplicationService {
     input: AuthoringInput,
     listEntry: SigningConfigEntry,
     targetListKey: string,
+    editedDocument?: LoTEDocument,
   ): Promise<CommitOutcome> {
     const prepared = await this.prepareSignedCandidate(
       family,
       input,
       listEntry,
       targetListKey,
+      editedDocument,
     );
     if (!prepared.success) return prepared;
     const { candidate } = prepared;
@@ -686,6 +726,15 @@ export class ApplicationService {
       }
     }
 
+    const configured = compileForProfile(family, input).document.LoTE.ListAndSchemeInformation;
+    Object.assign(pubResult.manifest, {
+      jsonEditConfig: {
+        SchemeName: configured.SchemeName,
+        SchemeOperatorAddress: configured.SchemeOperatorAddress,
+        SchemeInformationURI: configured.SchemeInformationURI,
+        PolicyOrLegalNotice: configured.PolicyOrLegalNotice,
+      },
+    });
     const manifestJson = JSON.stringify(pubResult.manifest, null, 2);
     const storeResult = await this.publicationStore.store(
       pubResult,
@@ -1284,6 +1333,124 @@ export class ApplicationService {
       };
     }
   }
+  async getListEdit(listKey: string): Promise<ServiceResult<JsonListEditData>> {
+    const entry = this.signingConfig && findSigningConfig(this.signingConfig, listKey);
+    if (!entry || !isEnabledProfileFamily(entry.family) ||
+        (entry.publicationProfile && entry.publicationProfile !== DEFAULT_PUBLICATION_PROFILE) ||
+        entry.defects?.length) {
+      return { success: false, error: "This list is not an ordinary configured TS 119 602 list." };
+    }
+    try {
+      const latest = await loadLatestPublication(this.publicationStore, listKey, entry.family);
+      if (!latest.exists) return { success: false, error: "No publications exist for this list." };
+      if (latest.loteDocument.LoTE.ListAndSchemeInformation.LoTEType !== getProfile(entry.family).loTEType)
+        return { success: false, error: "The published list type does not match the configured family." };
+      return { success: true, data: { sequenceNumber: latest.sequenceNumber, document: latest.loteDocument } };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : "Cannot load the publication." };
+    }
+  }
+
+  async editList(listKey: string, values: Record<string, string>): Promise<ServiceResult<{ sequenceNumber: number }>> {
+    return this.withListLock(listKey, async () => {
+      const loaded = await this.getListEdit(listKey);
+      if (!loaded.success) return loaded;
+      if (!/^[1-9][0-9]*$/.test(values.expectedSequence ?? "") ||
+          Number(values.expectedSequence) !== loaded.data.sequenceNumber)
+        return { success: false, error: "The list has changed since this form was opened. Reload and review your changes." };
+      const entry = this.signingConfig && findSigningConfig(this.signingConfig, listKey);
+      if (!entry || !isEnabledProfileFamily(entry.family))
+        return { success: false, error: "The list signing configuration is unavailable." };
+      const family = entry.family;
+      try {
+        const document = applyJsonListEdit(loaded.data.document, values);
+        const entities = convertLoTEToAuthoringEntities(document, family);
+        const preservation = checkLosslessPreservation(document.LoTE.TrustedEntitiesList ?? [], entities, family);
+        if (!preservation.ok) return { success: false, error: `Cannot preserve the edited data: ${preservation.path}` };
+        const now = new Date();
+        const issue = toUtcDateTime(now);
+        const nextUpdate = toUtcDateTime(addUtcCalendarMonths(now, MAX_NEXT_UPDATE_MONTHS));
+        const info = document.LoTE.ListAndSchemeInformation;
+        info.LoTESequenceNumber = loaded.data.sequenceNumber + 1;
+        info.ListIssueDateTime = issue;
+        info.NextUpdate = nextUpdate;
+        if (getProfile(family).usesServiceStatus) {
+          for (const entity of document.LoTE.TrustedEntitiesList ?? [])
+            for (const service of entity.TrustedEntityServices)
+              if (service.ServiceInformation.ServiceStatus) service.ServiceInformation.StatusStartingTime = issue;
+        }
+        const descriptor = schemeDescriptorFor(entry);
+        const input: AuthoringInput = {
+          schemeOperator: {
+            name: [{ lang: "en", value: descriptor.schemeOperatorName }],
+            postalAddress: [{ lang: "en", StreetAddress: descriptor.schemeOperatorStreet, Country: descriptor.schemeOperatorCountry }],
+            electronicAddress: [
+              { lang: "en", uriValue: `mailto:${descriptor.schemeOperatorEmail}` },
+              { lang: "en", uriValue: descriptor.schemeOperatorWebsite },
+            ],
+          },
+          scheme: {
+            schemeName: [{ lang: "en", value: descriptor.schemeName }],
+            schemeTerritory: descriptor.schemeTerritory,
+            schemeInformationURI: descriptor.schemeInformationUris.map((uriValue) => ({ lang: "en", uriValue })),
+            distributionPoints: [descriptor.distributionPointUri],
+            policyUri: descriptor.policyUri,
+            selfPointerCertificates: descriptor.signerCertificates,
+          },
+          listIssueDateTime: issue,
+          nextUpdate,
+          loTESequenceNumber: info.LoTESequenceNumber,
+          entities: restateServiceStatusTimes(entities, issue, family),
+        };
+        const configured = compileForProfile(family, input).document.LoTE.ListAndSchemeInformation;
+        const artifacts = await loadVersionArtifacts(
+          this.publicationStore.publicationDir, listKey, loaded.data.sequenceNumber, 10 * 1024 * 1024,
+        );
+        if (!artifacts.artifacts) return { success: false, error: "Cannot authenticate the latest publication." };
+        const baseline = artifacts.artifacts.manifest.jsonEditConfig;
+        const previous = loaded.data.document.LoTE.ListAndSchemeInformation;
+        for (const key of ["SchemeName", "SchemeOperatorAddress", "SchemeInformationURI", "PolicyOrLegalNotice"] as const) {
+          const configChanged = baseline
+            ? JSON.stringify(configured[key]) !== JSON.stringify(baseline[key])
+            : JSON.stringify(configured[key]) !== JSON.stringify(previous[key]);
+          if (!configChanged) continue;
+          if (JSON.stringify(info[key]) !== JSON.stringify(previous[key]))
+            return { success: false, error: `${key} has also changed in the signing configuration. Publish the configuration change before editing this field.` };
+          Object.assign(info, { [key]: configured[key] });
+        }
+        const editedInput: AuthoringInput = {
+          ...input,
+          schemeOperator: {
+            name: info.SchemeOperatorName,
+            postalAddress: info.SchemeOperatorAddress.SchemeOperatorPostalAddress,
+            electronicAddress: info.SchemeOperatorAddress.SchemeOperatorElectronicAddress,
+          },
+          scheme: {
+            ...input.scheme,
+            schemeName: info.SchemeName ?? [],
+            schemeInformationURI: info.SchemeInformationURI,
+            schemeTerritory: info.SchemeTerritory ?? "",
+            distributionPoints: info.DistributionPoints ?? [],
+          },
+        };
+        const checked = compileForProfile(family, editedInput).document.LoTE.ListAndSchemeInformation;
+        if (JSON.stringify(checked.SchemeName) !== JSON.stringify(info.SchemeName))
+          return { success: false, error: "Scheme names must retain the territory prefix." };
+        const committed = await this.compileSignAndStore(family, input, entry, listKey, document);
+        if (!committed.success) return committed;
+        return {
+          success: true,
+          data: { sequenceNumber: committed.pubResult.sequenceNumber },
+          ...((committed.storeResult.indexWarning || committed.evidenceWarning) ? {
+            warning: [committed.storeResult.indexWarning, committed.evidenceWarning].filter(Boolean).join(" "),
+          } : {}),
+        };
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : "Could not publish the edited list." };
+      }
+    });
+  }
+
   resolveListConfig(
     app: TrustedEntityApplication,
   ): SigningConfigEntry | undefined {
