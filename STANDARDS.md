@@ -34,6 +34,12 @@ TS 119 612; they are not a Pub-EAA XML rendition.
    Trusted Lists. National lists still publish a pointer to the EU LOTL.
 4. **EC TS02 provider notification/publication API** — out of scope.
 
+The test LOTL uses an `EU:` scheme-name prefix, the
+`StatusDetn/EUlistofthelists` value observed in the European Commission's
+LOTL, and the `schemerules/EUlistofthelists` URI. The Member State rules
+`StatusDetn/EUappropriate` and `schemerules/EUcommon` apply to national lists,
+not the LOTL. Existing published versions are immutable.
+
 ## Primary standards
 
 ### ETSI TS 119 602 V1.1.1 (2025-11)

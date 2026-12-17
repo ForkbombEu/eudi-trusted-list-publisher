@@ -4,8 +4,8 @@ import {
   type ServerResponse,
 } from "node:http";
 import { readFileSync, existsSync, statSync, lstatSync } from "node:fs";
-import { resolve, extname } from "node:path";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { resolve, extname, join, sep } from "node:path";
+import { X509Certificate, randomUUID, timingSafeEqual } from "node:crypto";
 import { parse as parseYaml } from "yaml";
 import { PublicationStore } from "../core/publication/store.js";
 import type { Manifest } from "../core/publication/manifest.js";
@@ -79,7 +79,11 @@ import { TslApplicationStore } from "../core/tsl612/authoring/application-store.
 import { TslApplicationService } from "../core/tsl612/authoring/application-service.js";
 import { parseTslSubmission } from "../core/tsl612/authoring/submission-parser.js";
 import { createTrustedListList } from "../core/tsl612/create-list.js";
-import { EU_LOTL_TSL_TYPE, TSL_MEDIA_TYPE } from "../core/tsl612/constants.js";
+import {
+  EU_LOTL_SCHEME_TERRITORY,
+  EU_LOTL_TSL_TYPE,
+  TSL_MEDIA_TYPE,
+} from "../core/tsl612/constants.js";
 import {
   createListOfTrustedLists,
   latestListOfTrustedLists,
@@ -1576,11 +1580,15 @@ export function createWebServer(config: ServerConfig) {
   ): void {
     let latest: LatestLotl | null = null;
     let error = submitted.error;
+    /* An unreadable LOTL is still stored, and deleting it is the way out. */
+    let published = false;
     try {
       latest = latestListOfTrustedLists(trustedListStore);
+      published = latest !== null;
     } catch (failure) {
       if (!(failure instanceof LotlError)) throw failure;
       error ??= failure.message;
+      published = true;
     }
     const candidates = lotlCandidates(publicationReader, trustedListStore);
     sendHtml(
@@ -1591,6 +1599,7 @@ export function createWebServer(config: ServerConfig) {
         lotlAdminHtml({
           listKey: LOTL_LIST_KEY,
           latest,
+          published,
           candidates,
           drift: latest ? lotlDrift(latest, candidates) : [],
           canPublish: certificatesDir !== undefined,
@@ -1665,6 +1674,77 @@ export function createWebServer(config: ServerConfig) {
         selected: childListKeys,
         error: failure.message,
       });
+    }
+  }
+
+  /**
+   * The key of the LOTL's generated signing material, or null when none can be
+   * shown to belong to it. The LOTL signs with material derived from the EU
+   * territory and its operator name, not from its own list key, so that
+   * directory is claimed only when its certificate signed the published LOTL
+   * and no configured or published list owns or references it.
+   */
+  function ownedLotlMaterialKey(latest: LatestLotl): string | null {
+    if (!certificatesDir) return null;
+    const key = deriveListKeyFromParts(
+      EU_LOTL_SCHEME_TERRITORY,
+      latest.identity.schemeOperatorName,
+    );
+    const directory = resolve(certificatesDir, key);
+    const inside = (file: string): boolean =>
+      resolve(file).startsWith(`${directory}${sep}`);
+    if (
+      managedLists().some((entry) => entry.listKey === key) ||
+      publicationReader.listKeys().includes(key) ||
+      [
+        ...(signingConfig?.lists ?? []),
+        ...(signingConfig?.trustedLists ?? []),
+      ].some((entry) => inside(entry.keyFile) || inside(entry.certFile))
+    )
+      return null;
+    const certFile = join(directory, "signing-cert.pem");
+    if (!existsSync(certFile)) return null;
+    let signerDer: string;
+    try {
+      signerDer = new X509Certificate(readFileSync(certFile)).raw.toString(
+        "base64",
+      );
+    } catch {
+      /* Not a certificate this publisher wrote, so not the LOTL's to remove. */
+      return null;
+    }
+    return signerDer === latest.signerCertificateBase64Der ? key : null;
+  }
+
+  /**
+   * `POST /admin/lotl/delete`. Removes every stored LOTL version and the
+   * signing material generated for it. The lists it points to are untouched.
+   * Material of an unreadable LOTL cannot be attributed, so it is kept.
+   */
+  function deleteTestLotl():
+    { success: true } | { success: false; error: string } {
+    let latest: LatestLotl | null = null;
+    try {
+      latest = latestListOfTrustedLists(trustedListStore);
+    } catch (failure) {
+      if (!(failure instanceof LotlError)) throw failure;
+    }
+    try {
+      if (
+        !latest &&
+        trustedListStore.getHighestStoredSequence(LOTL_LIST_KEY) === null
+      )
+        return { success: false, error: "No test LOTL is published." };
+      const materialKey = latest ? ownedLotlMaterialKey(latest) : null;
+      store.deleteList(LOTL_LIST_KEY);
+      if (certificatesDir && materialKey)
+        deleteGeneratedSigningMaterial(certificatesDir, materialKey);
+      return { success: true };
+    } catch (error) {
+      return {
+        success: false,
+        error: `Test LOTL deletion failed: ${error instanceof Error ? error.message : String(error)}`,
+      };
     }
   }
 
@@ -4197,6 +4277,24 @@ ${outcome}
 
       if (path === "/admin/lotl/create" || path === "/admin/lotl/publish") {
         await handleLotlPublication(req, res, url, body, requestId);
+        return;
+      }
+
+      if (path === "/admin/lotl/delete") {
+        const result = deleteTestLotl();
+        if (result.success) {
+          res.writeHead(303, {
+            ...securityHeaders(),
+            "Cache-Control": "no-store",
+            Location: "/admin/lotl",
+          });
+          res.end();
+          logRequest("POST", path, 303, requestId);
+        } else {
+          sendLotlAdmin(res, 400, "POST", path, requestId, {
+            error: result.error,
+          });
+        }
         return;
       }
 

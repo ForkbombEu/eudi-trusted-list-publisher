@@ -198,10 +198,12 @@ page explains why a list cannot be selected and shows the LOTL signing
 certificate for configuring a test wallet.
 
 The LOTL uses `/lists/eu-test-lotl/latest/trusted-list.xml`. Publishing a new
-selection creates a new immutable version. Pointers use each child's published
-distribution URL and the certificate that actually signed it. They do not
-change the child list's own pointer to the EU LOTL. Configure the wallet to
-trust the test LOTL signer separately; this list has no official standing.
+selection creates a new immutable version, with `EU:` prefixed to its scheme
+name when needed. Pointers use each child's published distribution URL and the
+certificate that actually signed it. They do not change the child list's own
+pointer to the EU LOTL. Configure the wallet to trust the test LOTL signer
+separately; this list has no official standing. Administrators can permanently
+delete the test LOTL from its administration page; its child lists remain.
 
 ### Intentionally broken fixtures
 

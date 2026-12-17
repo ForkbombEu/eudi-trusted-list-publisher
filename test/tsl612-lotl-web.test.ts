@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -11,6 +13,7 @@ import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { createWebServer } from "../src/web/server.js";
 import { generateSigningMaterial } from "../src/core/authoring/signing-material.js";
+import { deriveListKeyFromParts } from "../src/core/authoring/list-creation.js";
 import { verifyTrustedList } from "../src/core/tsl612/sign.js";
 import { readTrustedList } from "../src/core/tsl612/read.js";
 import {
@@ -18,6 +21,7 @@ import {
   readListOfTrustedListsPointers,
 } from "../src/core/tsl612/lotl.js";
 import {
+  EU_LOTL_SCHEME_TERRITORY,
   EU_LOTL_TSL_TYPE,
   TSL_MEDIA_TYPE,
 } from "../src/core/tsl612/constants.js";
@@ -153,9 +157,13 @@ afterAll(async () => {
 });
 
 describe("test LOTL administration", () => {
-  it("refuses the page and both actions without administrator auth", async () => {
+  it("refuses the page and every action without administrator auth", async () => {
     expect((await request("/admin/lotl", { auth: false })).status).toBe(403);
-    for (const action of ["/admin/lotl/create", "/admin/lotl/publish"]) {
+    for (const action of [
+      "/admin/lotl/create",
+      "/admin/lotl/publish",
+      "/admin/lotl/delete",
+    ]) {
       const response = await request(action, {
         auth: false,
         method: "POST",
@@ -271,5 +279,72 @@ describe("test LOTL administration", () => {
     const html = await (await request("/admin/lotl")).text();
     expect(html).toContain('action="/admin/lotl/publish"');
     expect(html).toContain(`/lists/${LOTL_LIST_KEY}/versions/2`);
+  });
+
+  it("deletes the LOTL and its derived signer only, keeping the lists it pointed at", async () => {
+    const certificatesDir = join(root, "certificates");
+    const signerDir = join(
+      certificatesDir,
+      deriveListKeyFromParts(EU_LOTL_SCHEME_TERRITORY, LOTL_OPERATOR),
+    );
+    const unrelated = join(certificatesDir, "operator-supplied", "key.pem");
+    mkdirSync(join(certificatesDir, "operator-supplied"));
+    writeFileSync(unrelated, "operator material");
+    expect(existsSync(join(signerDir, "signing-key.pem"))).toBe(true);
+    expect(await (await request("/admin/lotl")).text()).toContain(
+      'action="/admin/lotl/delete"',
+    );
+
+    const response = await request("/admin/lotl/delete", { method: "POST" });
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/admin/lotl");
+
+    expect(
+      (await request(`/lists/${LOTL_LIST_KEY}/latest/trusted-list.xml`)).status,
+    ).toBe(404);
+    expect(existsSync(signerDir)).toBe(false);
+    expect(readFileSync(unrelated, "utf-8")).toBe("operator material");
+    for (const key of children.keys())
+      expect(
+        (await request(`/lists/${key}/latest/trusted-list.xml`)).status,
+      ).toBe(200);
+
+    const html = await (await request("/admin/lotl")).text();
+    for (const key of [...children.keys(), brokenKey]) {
+      expect(html).toContain(`name="children" value="${key}"`);
+      expect(existsSync(join(root, "material", key, "signing-key.pem"))).toBe(
+        true,
+      );
+    }
+    expect(html).toContain('action="/admin/lotl/create"');
+    expect(html).not.toContain('action="/admin/lotl/delete"');
+    const again = await request("/admin/lotl/delete", { method: "POST" });
+    expect(again.status).toBe(400);
+    expect(await again.text()).toContain('class="error-msg"');
+  });
+
+  it("keeps signer material that did not sign the LOTL being deleted", async () => {
+    const created = await request("/admin/lotl/create", {
+      method: "POST",
+      body: form(lotlIdentity([...children.keys()])),
+    });
+    expect(created.status).toBe(303);
+    const signerDir = join(
+      root,
+      "certificates",
+      deriveListKeyFromParts(EU_LOTL_SCHEME_TERRITORY, LOTL_OPERATOR),
+    );
+    const [childKey] = [...children.keys()];
+    copyFileSync(
+      join(root, "material", childKey!, "signing-cert.pem"),
+      join(signerDir, "signing-cert.pem"),
+    );
+
+    const response = await request("/admin/lotl/delete", { method: "POST" });
+    expect(response.status).toBe(303);
+    expect(
+      (await request(`/lists/${LOTL_LIST_KEY}/latest/trusted-list.xml`)).status,
+    ).toBe(404);
+    expect(existsSync(join(signerDir, "signing-key.pem"))).toBe(true);
   });
 });

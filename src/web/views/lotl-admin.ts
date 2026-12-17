@@ -31,6 +31,8 @@ export type LotlFormValues = Readonly<Record<string, string | undefined>>;
 export interface LotlAdminPageInput {
   readonly listKey: string;
   readonly latest: LatestLotl | null;
+  /** True when a LOTL is stored, even one too broken to read as `latest`. */
+  readonly published: boolean;
   readonly candidates: readonly LotlCandidate[];
   readonly drift: readonly LotlDriftItem[];
   /** False when TLP_CERTIFICATES_DIR is not configured. */
@@ -238,13 +240,32 @@ certificate.</p>`,
       title: latest ? "Publish a new version" : "Create the test LOTL",
     },
   })}${
-    latest
+    input.published
       ? pageSection(
-          latestSection(input.listKey, latest, input.drift, input.now),
+          `${latest ? latestSection(input.listKey, latest, input.drift, input.now) : ""}${deleteSection(input.listKey)}`,
           { white: true, intro: { title: "Published LOTL" } },
         )
       : ""
   }`;
+}
+
+/** The destructive action, behind the same confirmation as Manage Lists. */
+function deleteSection(listKey: string): string {
+  const key = escape(listKey);
+  return `<div class="card">${panelHead("<h3>Delete the test LOTL</h3>")}
+<p class="field-help">Removes every published version and the signing key generated for it. The Trusted Lists it points to are not changed; lists that name its signer certificate keep naming it, and a new test LOTL gets a new key.</p>
+<button type="button" class="btn btn-destructive btn-sm" onclick="document.getElementById('delete-lotl').showModal()">Delete test LOTL</button>
+</div>
+<dialog id="delete-lotl" class="delete-list-dialog" aria-labelledby="delete-lotl-title">
+  <div class="delete-list-dialog__content">
+    <h2 id="delete-lotl-title">Delete test LOTL?</h2>
+    <p>This permanently removes <code>${key}</code>, its published versions and the signing material generated for it. The Trusted Lists it points to are kept. This cannot be undone.</p>
+    <div class="delete-list-dialog__actions">
+      <form method="dialog"><button type="submit" class="btn btn-outline">Cancel</button></form>
+      <form method="post" action="/admin/lotl/delete"><button type="submit" class="btn btn-destructive">Delete test LOTL permanently</button></form>
+    </div>
+  </div>
+</dialog>`;
 }
 
 /** The pointer table of a LOTL version, its own pointer first. */

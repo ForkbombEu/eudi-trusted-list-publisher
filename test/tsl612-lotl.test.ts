@@ -190,6 +190,7 @@ describe("test LOTL publication", () => {
       statusDeterminationApproach: STATUS_DETERMINATION_EU_LOTL,
       schemeTerritory: "EU",
       schemeOperatorName: IDENTITY.schemeOperatorName,
+      schemeName: `EU:${IDENTITY.schemeName}`,
       providerCount: 0,
     });
     expect(result.manifest.family).toBe("lotl");
@@ -255,10 +256,16 @@ describe("test LOTL publication", () => {
     ).rejects.toThrow(/cannot change/);
 
     const result = await publishListOfTrustedLists(
-      { childListKeys: [childKeys.fr] },
+      {
+        childListKeys: [childKeys.fr],
+        identity: { ...IDENTITY, schemeName: `EU:${IDENTITY.schemeName}` },
+      },
       deps,
     );
     expect(result.sequenceNumber).toBe(2);
+    expect(result.manifest.trustedList.schemeName).toBe(
+      `EU:${IDENTITY.schemeName}`,
+    );
     expect(deps.store.loadVersion(LOTL_LIST_KEY, 1).artifacts!.xml).toBe(first);
     const latest = latestListOfTrustedLists(deps.store)!;
     expect(latest.signerCertificateBase64Der).toBe(firstSigner);

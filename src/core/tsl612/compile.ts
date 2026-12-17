@@ -41,6 +41,7 @@ import {
   isStrictBase64,
   isUtcDateTime,
   mailtoUri,
+  schemeNameWithTerritory,
   telUri,
 } from "../model/lexical.js";
 import { tslCountryCodeProblems } from "./country-code.js";
@@ -691,7 +692,13 @@ export function compileListOfTrustedLists(
   );
   writer.close("SchemeOperatorAddress");
   writer.open("SchemeName");
-  writer.localized("Name", requireText(input.schemeName, "schemeName"));
+  writer.localized(
+    "Name",
+    schemeNameWithTerritory(
+      requireText(input.schemeName, "schemeName"),
+      EU_LOTL_SCHEME_TERRITORY,
+    ),
+  );
   writer.close("SchemeName");
   writer.open("SchemeInformationURI");
   writer.localized(
